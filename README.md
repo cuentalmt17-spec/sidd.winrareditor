@@ -16,7 +16,7 @@
 ## Funciones principales
 
 - **Extracción y renombrado automático**  
-  Soporte orientado a archivos comprimidos (`.rar`, `.rar5`, `.7z`, `.zip` y volúmenes multiparte) junto con renombrado automático por patrón de temporada y episodio (`x.y`).
+  Soporte orientado a archivos comprimidos (`.rar`, `.rar5`, `.7z`, `.zip` y volúmenes multiparte) junto con renombrado automático por patrón de temporada y episodio (`x.y`), conservando el número y la extensión original.
   ```text
   Origen:  Idkwkwkd 2.5.mkv
   Destino: Goku black 2.5.mkv
