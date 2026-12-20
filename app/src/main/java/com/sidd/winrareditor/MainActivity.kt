@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -39,14 +40,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etRuta: EditText
     private lateinit var etNombreBase: EditText
     private lateinit var etTamanoMB: EditText
+    private lateinit var cbEliminarAlExtraer: CheckBox
     private lateinit var btnAccion: Button
     private lateinit var btnUnir: Button
     private lateinit var cbBorrarPartes: CheckBox
     private lateinit var contenedorArchivos: LinearLayout
     private lateinit var scrollArchivos: ScrollView
+    private lateinit var barraProgresoExtraccion: ProgressBar
+    private lateinit var tvProgresoExtraccion: TextView
+    private lateinit var layoutProgresoExtraccion: LinearLayout
     private var tabActual = 0
 
-    private val archivosSeleccionados = mutableListOf<Pair<File, CheckBox>>()
+    // Archivo + CheckBox + Vista de fila para poder eliminarlo de la lista al extraer
+    private data class ItemArchivo(val file: File, val checkBox: CheckBox, val rowView: View)
+    private val archivosSeleccionados = mutableListOf<ItemArchivo>()
     private var passwordGlobal: String? = null
 
     private val colorBgDark = Color.parseColor("#06090F")
@@ -85,7 +92,7 @@ class MainActivity : AppCompatActivity() {
                 val ruta = resolverRutaDesdeArchivoUri(uri)
                 if (ruta != null) {
                     val f = File(ruta)
-                    if (archivosSeleccionados.none { it.first.absolutePath == f.absolutePath }) {
+                    if (archivosSeleccionados.none { it.file.absolutePath == f.absolutePath }) {
                         if (primero == null) primero = f
                         agregarItemArchivoUI(f)
                         agregados++
@@ -115,7 +122,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(44, 60, 44, 38)
         }
 
-        // Encabezado (sin búsqueda automática de actualización al iniciar)
+        // Encabezado
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -176,7 +183,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 26 }
+            ).apply { bottomMargin = 24 }
         }
         root.addView(tabs)
 
@@ -184,11 +191,11 @@ class MainActivity : AppCompatActivity() {
         val cardUbicacion = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = crearFondoGlass(32f)
-            setPadding(28, 26, 28, 26)
+            setPadding(28, 24, 28, 24)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 20 }
+            ).apply { bottomMargin = 18 }
         }
 
         val filaTopUbic = LinearLayout(this).apply {
@@ -219,7 +226,7 @@ class MainActivity : AppCompatActivity() {
             text = "/sdcard/Download"
             textSize = 12f
             setTextColor(colorAccentBlue)
-            setPadding(0, 4, 0, 14)
+            setPadding(0, 4, 0, 12)
         }
         cardUbicacion.addView(tvRutaActual)
 
@@ -230,11 +237,11 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(colorTextSecondary)
             textSize = 12.5f
             background = crearFondoInput(20f)
-            setPadding(22, 18, 22, 18)
+            setPadding(22, 16, 22, 16)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 16 }
+            ).apply { bottomMargin = 14 }
         }
         cardUbicacion.addView(etRuta)
 
@@ -249,7 +256,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
             setTextColor(colorTextPrimary)
             background = crearFondoGlass(22f, Color.parseColor("#4038BDF8"))
-            layoutParams = LinearLayout.LayoutParams(0, 108, 1f).apply { marginEnd = 10 }
+            layoutParams = LinearLayout.LayoutParams(0, 106, 1f).apply { marginEnd = 10 }
             setOnClickListener { pickFolder.launch(null) }
         }
 
@@ -259,7 +266,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
             setTextColor(colorTextPrimary)
             background = crearFondoGlass(22f, Color.parseColor("#402DD4BF"))
-            layoutParams = LinearLayout.LayoutParams(0, 108, 1f).apply { marginStart = 10 }
+            layoutParams = LinearLayout.LayoutParams(0, 106, 1f).apply { marginStart = 10 }
             setOnClickListener { pickFiles.launch(arrayOf("*/*")) }
         }
 
@@ -273,8 +280,8 @@ class MainActivity : AppCompatActivity() {
         scrollArchivos = ScrollView(this).apply {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 280
-            ).apply { topMargin = 16 }
+                LinearLayout.LayoutParams.MATCH_PARENT, 250
+            ).apply { topMargin = 14 }
             addView(contenedorArchivos)
         }
         cardUbicacion.addView(scrollArchivos)
@@ -288,13 +295,24 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(colorTextSecondary)
             textSize = 13.5f
             background = crearFondoGlass(24f)
-            setPadding(28, 22, 28, 22)
+            setPadding(28, 20, 28, 20)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 20 }
+            ).apply { bottomMargin = 10 }
         }
         root.addView(etNombreBase)
+
+        // Casilla opcional para eliminar el archivo comprimido al extraer
+        cbEliminarAlExtraer = CheckBox(this).apply {
+            text = "Eliminar archivo comprimido al extraer"
+            isChecked = false
+            textSize = 12.5f
+            setTextColor(colorTextSecondary)
+            buttonTintList = ColorStateList.valueOf(colorAccentBlue)
+            setPadding(8, 0, 0, 12)
+        }
+        root.addView(cbEliminarAlExtraer)
 
         etTamanoMB = EditText(this).apply {
             hint = "Tamaño por parte en MB (ej. 1024 = 1GB)"
@@ -303,12 +321,12 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(colorTextSecondary)
             textSize = 13.5f
             background = crearFondoGlass(24f)
-            setPadding(28, 22, 28, 22)
+            setPadding(28, 20, 28, 20)
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 14 }
+            ).apply { bottomMargin = 12 }
         }
         root.addView(etTamanoMB)
 
@@ -318,10 +336,11 @@ class MainActivity : AppCompatActivity() {
             setTextColor(colorTextPrimary)
             visibility = View.GONE
             buttonTintList = ColorStateList.valueOf(colorAccentBlue)
-            setPadding(8, 0, 0, 16)
+            setPadding(8, 0, 0, 12)
         }
         root.addView(cbBorrarPartes)
 
+        // Botón Principal
         btnAccion = Button(this).apply {
             text = "EXTRAER"
             textSize = 13f
@@ -330,8 +349,8 @@ class MainActivity : AppCompatActivity() {
             setTextColor(colorTextPrimary)
             background = crearBotonPrincipal(26f)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 126
-            ).apply { bottomMargin = 16 }
+                LinearLayout.LayoutParams.MATCH_PARENT, 122
+            ).apply { bottomMargin = 14 }
         }
         root.addView(btnAccion)
 
@@ -342,11 +361,43 @@ class MainActivity : AppCompatActivity() {
             background = crearFondoGlass(24f, Color.parseColor("#4D38BDF8"))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 114
-            ).apply { bottomMargin = 16 }
+                LinearLayout.LayoutParams.MATCH_PARENT, 110
+            ).apply { bottomMargin = 14 }
         }
         root.addView(btnUnir)
 
+        // Barra de progreso minimalista para extracción 1 por 1
+        layoutProgresoExtraccion = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = crearFondoGlass(22f, Color.parseColor("#4038BDF8"))
+            setPadding(24, 16, 24, 16)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 14 }
+        }
+        tvProgresoExtraccion = TextView(this).apply {
+            text = "Extrayendo... 0%"
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(colorAccentTeal)
+            setPadding(0, 0, 0, 10)
+        }
+        barraProgresoExtraccion = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            progressTintList = ColorStateList.valueOf(colorAccentBlue)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#3394A3B8"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 14
+            )
+        }
+        layoutProgresoExtraccion.addView(tvProgresoExtraccion)
+        layoutProgresoExtraccion.addView(barraProgresoExtraccion)
+        root.addView(layoutProgresoExtraccion)
+
+        // Consola minimalista
         val scrollLog = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -369,6 +420,7 @@ class MainActivity : AppCompatActivity() {
                 when (tabActual) {
                     0 -> {
                         etNombreBase.visibility = View.VISIBLE
+                        cbEliminarAlExtraer.visibility = View.VISIBLE
                         etTamanoMB.visibility = View.GONE
                         cbBorrarPartes.visibility = View.GONE
                         btnUnir.visibility = View.GONE
@@ -376,6 +428,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     1 -> {
                         etNombreBase.visibility = View.GONE
+                        cbEliminarAlExtraer.visibility = View.GONE
                         etTamanoMB.visibility = View.VISIBLE
                         cbBorrarPartes.visibility = View.VISIBLE
                         btnUnir.visibility = View.VISIBLE
@@ -383,6 +436,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     2 -> {
                         etNombreBase.visibility = View.VISIBLE
+                        cbEliminarAlExtraer.visibility = View.GONE
                         etTamanoMB.visibility = View.GONE
                         cbBorrarPartes.visibility = View.GONE
                         btnUnir.visibility = View.GONE
@@ -397,11 +451,12 @@ class MainActivity : AppCompatActivity() {
         btnAccion.setOnClickListener {
             val ruta = etRuta.text.toString().trim()
             val file = File(ruta)
-            val marcados = archivosSeleccionados.filter { it.second.isChecked }.map { it.first }
+            val marcados = archivosSeleccionados.filter { it.checkBox.isChecked }.map { it.file }
 
             when (tabActual) {
                 0 -> {
                     val base = etNombreBase.text.toString().trim()
+                    val eliminarOriginal = cbEliminarAlExtraer.isChecked
                     val objetivo = when {
                         marcados.isNotEmpty() -> marcados
                         file.exists() && file.isDirectory -> file.listFiles()?.filter { it.isFile } ?: emptyList()
@@ -413,38 +468,73 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     passwordGlobal = null
-                    tvLog.text = "Iniciando extracción de ${objetivo.size} archivo(s)..."
+                    layoutProgresoExtraccion.visibility = View.VISIBLE
+                    barraProgresoExtraccion.progress = 0
+                    tvProgresoExtraccion.text = "Preparando ${objetivo.size} archivo(s)... 0%"
+                    tvLog.text = "Iniciando extracción..."
 
                     lifecycleScope.launch(Dispatchers.IO) {
                         val sb = StringBuilder()
                         var extraidos = 0
                         var renombrados = 0
+                        var eliminados = 0
+                        var cancelado = false
                         val extsSoportadas = setOf("rar", "zip", "7z", "tar", "gz", "bz2", "xz", "cab", "iso", "001", "exe")
+                        val totalArchivos = objetivo.size.coerceAtLeast(1)
 
-                        for (f in objetivo) {
+                        for ((idx, f) in objetivo.withIndex()) {
+                            if (cancelado) break
+                            val numeroActual = idx + 1
+
+                            withContext(Dispatchers.Main) {
+                                val pctBase = (idx * 100) / totalArchivos
+                                barraProgresoExtraccion.progress = pctBase
+                                tvProgresoExtraccion.text = "Extrayendo $numeroActual/$totalArchivos · $pctBase% (${f.name})"
+                            }
+
                             if (f.extension.lowercase() in extsSoportadas) {
                                 val carpetaDestino = File(f.parentFile, f.nameWithoutExtension)
                                 var passAUsar: String? = passwordGlobal
 
-                                var resultado = extraerConSevenZip(f, carpetaDestino, passAUsar)
+                                val onItemProgress: (Int) -> Unit = { itemPct ->
+                                    val globalPct = (((idx * 100) + itemPct) / totalArchivos).coerceIn(0, 100)
+                                    runOnUiThread {
+                                        barraProgresoExtraccion.progress = globalPct
+                                        tvProgresoExtraccion.text = "Extrayendo $numeroActual/$totalArchivos · $globalPct% (${f.name})"
+                                    }
+                                }
+
+                                var resultado = extraerConSevenZip(f, carpetaDestino, passAUsar, onItemProgress)
 
                                 if (resultado.requierePassword) {
                                     var intentos = 0
                                     while (resultado.requierePassword && intentos < 3) {
-                                        val entrada = pedirPasswordDialog(f.name) ?: break
-                                        passAUsar = entrada.first
-                                        if (entrada.second) {
-                                            passwordGlobal = passAUsar
+                                        val respuesta = pedirPasswordDialog(f.name)
+                                        if (respuesta == RespuestaPassword.Cancelar) {
+                                            cancelado = true
+                                            sb.append("\n[!] Extracción cancelada por el usuario.\n")
+                                            break
+                                        } else if (respuesta == RespuestaPassword.Omitir) {
+                                            sb.append("[-] Omitido: ${f.name}\n")
+                                            break
+                                        } else if (respuesta is RespuestaPassword.Extraer) {
+                                            passAUsar = respuesta.password
+                                            if (respuesta.aplicarATodos) {
+                                                passwordGlobal = passAUsar
+                                            }
+                                            resultado = extraerConSevenZip(f, carpetaDestino, passAUsar, onItemProgress)
+                                            intentos++
                                         }
-                                        resultado = extraerConSevenZip(f, carpetaDestino, passAUsar)
-                                        intentos++
                                     }
                                 }
 
+                                if (cancelado) break
+
                                 if (resultado.archivos.isNotEmpty()) {
                                     extraidos += resultado.archivos.size
-                                    sb.append("[✓] Extraído: ${f.name} (${resultado.archivos.size} archivos)\n")
+                                    sb.append("[✓] Extraído: ${f.name} (${resultado.archivos.size} archivo(s))\n")
                                     sb.append("    -> ${carpetaDestino.absolutePath}\n")
+
                                     if (base.isNotEmpty()) {
                                         for (ex in resultado.archivos) {
                                             val res = FileTools.renombrarExtraido(ex, base)
@@ -454,7 +544,20 @@ class MainActivity : AppCompatActivity() {
                                             }
                                         }
                                     }
-                                } else {
+
+                                    // Eliminar el archivo comprimido si la casilla opcional está marcada
+                                    if (eliminarOriginal && f.exists()) {
+                                        if (f.delete()) {
+                                            eliminados++
+                                            sb.append("    [x] Original eliminado: ${f.name}\n")
+                                        }
+                                    }
+
+                                    // Quitar de la lista visual para que no quede seleccionado otra vez
+                                    withContext(Dispatchers.Main) {
+                                        quitarItemDeLista(f)
+                                    }
+                                } else if (!resultado.requierePassword) {
                                     sb.append("[!] ${f.name}: ${resultado.error ?: "No se pudo extraer"}\n")
                                 }
                             } else if (base.isNotEmpty()) {
@@ -466,13 +569,20 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
 
-                        if (sb.isEmpty()) {
-                            sb.append("No se encontraron archivos comprimidos soportados.")
-                        } else {
-                            sb.append("\nResumen: $extraidos extraído(s), $renombrados renombrado(s).")
-                        }
-
                         withContext(Dispatchers.Main) {
+                            if (!cancelado) {
+                                barraProgresoExtraccion.progress = 100
+                                tvProgresoExtraccion.text = "Completado · 100%"
+                            } else {
+                                tvProgresoExtraccion.text = "Cancelado"
+                            }
+
+                            if (sb.isEmpty()) {
+                                sb.append("No se encontraron archivos comprimidos soportados.")
+                            } else {
+                                val extraMsg = if (eliminados > 0) ", $eliminados eliminado(s)" else ""
+                                sb.append("\nResumen: $extraidos extraído(s), $renombrados renombrado(s)$extraMsg.")
+                            }
                             tvLog.text = sb.toString()
                         }
                     }
@@ -516,7 +626,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnUnir.setOnClickListener {
-            val file = archivosSeleccionados.firstOrNull { it.second.isChecked }?.first
+            val file = archivosSeleccionados.firstOrNull { it.checkBox.isChecked }?.file
                 ?: File(etRuta.text.toString().trim())
 
             if (!file.exists() || !file.isFile) {
@@ -538,6 +648,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(root)
+    }
+
+    private sealed class RespuestaPassword {
+        data class Extraer(val password: String, val aplicarATodos: Boolean) : RespuestaPassword()
+        object Omitir : RespuestaPassword()
+        object Cancelar : RespuestaPassword()
     }
 
     private data class ResultadoExtraccion(
@@ -574,7 +690,8 @@ class MainActivity : AppCompatActivity() {
     private fun extraerConSevenZip(
         archivo: File,
         destDir: File,
-        password: String?
+        password: String?,
+        onProgress: (Int) -> Unit
     ): ResultadoExtraccion {
         val extraidos = mutableListOf<File>()
         var raf: RandomAccessFile? = null
@@ -587,10 +704,10 @@ class MainActivity : AppCompatActivity() {
 
             inArchive = abrirArchivoConFormatos(inStream, archivo, password)
 
-            val items = inArchive.numberOfItems
+            val items = inArchive.numberOfItems.coerceAtLeast(1)
             var falloPassword = false
 
-            for (i in 0 until items) {
+            for (i in 0 until inArchive.numberOfItems) {
                 val isFolder = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
                 val path = (inArchive.getProperty(i, PropID.PATH) as? String) ?: "archivo_$i"
                 val outFile = File(destDir, path)
@@ -622,6 +739,7 @@ class MainActivity : AppCompatActivity() {
                         extraidos.add(outFile)
                     }
                 }
+                onProgress(((i + 1) * 100) / items)
             }
 
             if (falloPassword) {
@@ -649,49 +767,158 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun pedirPasswordDialog(nombreArchivo: String): Pair<String, Boolean>? =
+    private suspend fun pedirPasswordDialog(nombreArchivo: String): RespuestaPassword =
         withContext(Dispatchers.Main) {
-            val deferred = CompletableDeferred<Pair<String, Boolean>?>()
+            val deferred = CompletableDeferred<RespuestaPassword>()
 
-            val container = LinearLayout(this@MainActivity).apply {
+            val card = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(48, 24, 48, 8)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 36f
+                    setColor(Color.parseColor("#E60B1220"))
+                    setStroke(2, Color.parseColor("#4D38BDF8"))
+                }
+                setPadding(48, 42, 48, 36)
+            }
+
+            val tvTitulo = TextView(this@MainActivity).apply {
+                text = "Archivo protegido"
+                textSize = 18f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(colorTextPrimary)
+                letterSpacing = 0.03f
+            }
+
+            val tvMensaje = TextView(this@MainActivity).apply {
+                text = "Ingrese la contraseña para:\n$nombreArchivo"
+                textSize = 12.5f
+                setTextColor(colorTextSecondary)
+                setPadding(0, 8, 0, 22)
             }
 
             val input = EditText(this@MainActivity).apply {
-                hint = "Ingrese la contraseña"
+                hint = "Contraseña"
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setTextColor(colorTextPrimary)
                 setHintTextColor(colorTextSecondary)
-                background = crearFondoInput(16f)
+                textSize = 14f
+                background = crearFondoInput(20f)
                 setPadding(24, 18, 24, 18)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 14 }
+            }
+
+            val cbVerPassword = CheckBox(this@MainActivity).apply {
+                text = "Ver contraseña"
+                textSize = 12.5f
+                setTextColor(colorTextSecondary)
+                buttonTintList = ColorStateList.valueOf(colorAccentTeal)
+                setOnCheckedChangeListener { _, isChecked ->
+                    val pos = input.selectionEnd
+                    input.inputType = if (isChecked) {
+                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    } else {
+                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    }
+                    input.setSelection(pos.coerceAtLeast(0))
+                }
             }
 
             val cbTodos = CheckBox(this@MainActivity).apply {
                 text = "Aplicar contraseña para todos"
+                textSize = 12.5f
                 setTextColor(colorTextPrimary)
                 buttonTintList = ColorStateList.valueOf(colorAccentBlue)
-                setPadding(0, 16, 0, 0)
+                setPadding(0, 4, 0, 18)
             }
 
-            container.addView(input)
-            container.addView(cbTodos)
+            val filaBotones = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                setPadding(0, 12, 0, 0)
+            }
 
-            AlertDialog.Builder(this@MainActivity)
-                .setTitle("Archivo protegido")
-                .setMessage("Ingrese la contraseña para:\n$nombreArchivo")
-                .setView(container)
+            val dialog = AlertDialog.Builder(this@MainActivity)
+                .setView(card)
                 .setCancelable(false)
-                .setPositiveButton("Extraer") { _, _ ->
-                    deferred.complete(input.text.toString() to cbTodos.isChecked)
-                }
-                .setNegativeButton("Omitir") { _, _ ->
-                    deferred.complete(null)
-                }
-                .show()
+                .create()
+            dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
+            val btnCancelar = Button(this@MainActivity).apply {
+                text = "Cancelar"
+                isAllCaps = false
+                textSize = 12.5f
+                setTextColor(Color.parseColor("#F87171"))
+                background = crearFondoGlass(18f, Color.parseColor("#40F87171"))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 96
+                ).apply { marginEnd = 10 }
+                setPadding(24, 0, 24, 0)
+                setOnClickListener {
+                    dialog.dismiss()
+                    deferred.complete(RespuestaPassword.Cancelar)
+                }
+            }
+
+            val btnOmitir = Button(this@MainActivity).apply {
+                text = "Omitir"
+                isAllCaps = false
+                textSize = 12.5f
+                setTextColor(colorTextSecondary)
+                background = crearFondoGlass(18f, Color.parseColor("#3394A3B8"))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 96
+                ).apply { marginEnd = 10 }
+                setPadding(24, 0, 24, 0)
+                setOnClickListener {
+                    dialog.dismiss()
+                    deferred.complete(RespuestaPassword.Omitir)
+                }
+            }
+
+            val btnExtraer = Button(this@MainActivity).apply {
+                text = "Extraer"
+                isAllCaps = false
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(colorTextPrimary)
+                background = crearBotonPrincipal(18f)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 96
+                )
+                setPadding(30, 0, 30, 0)
+                setOnClickListener {
+                    dialog.dismiss()
+                    deferred.complete(RespuestaPassword.Extraer(input.text.toString(), cbTodos.isChecked))
+                }
+            }
+
+            filaBotones.addView(btnCancelar)
+            filaBotones.addView(btnOmitir)
+            filaBotones.addView(btnExtraer)
+
+            card.addView(tvTitulo)
+            card.addView(tvMensaje)
+            card.addView(input)
+            card.addView(cbVerPassword)
+            card.addView(cbTodos)
+            card.addView(filaBotones)
+
+            dialog.show()
             deferred.await()
         }
+
+    private fun quitarItemDeLista(archivo: File) {
+        val item = archivosSeleccionados.find { it.file.absolutePath == archivo.absolutePath }
+        if (item != null) {
+            contenedorArchivos.removeView(item.rowView)
+            archivosSeleccionados.remove(item)
+            scrollArchivos.visibility = if (archivosSeleccionados.isNotEmpty()) View.VISIBLE else View.GONE
+        }
+    }
 
     private fun cargarListaArchivosEnCarpeta(carpeta: File) {
         archivosSeleccionados.clear()
@@ -731,7 +958,7 @@ class MainActivity : AppCompatActivity() {
         fila.addView(cb)
         fila.addView(tv)
         contenedorArchivos.addView(fila)
-        archivosSeleccionados.add(archivo to cb)
+        archivosSeleccionados.add(ItemArchivo(archivo, cb, fila))
     }
 
     private fun resolverRutaDesdeUri(treeUri: Uri): String? {
