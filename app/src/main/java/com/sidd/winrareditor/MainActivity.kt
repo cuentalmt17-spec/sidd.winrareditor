@@ -98,16 +98,27 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         pedirPermisoAlmacenamiento()
 
+        // Buscar actualización automáticamente al abrir la app
+        lifecycleScope.launch {
+            Updater.checkAndUpdate(this@MainActivity, BuildConfig.VERSION_CODE)
+        }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(colorBgDark)
             setPadding(42, 56, 42, 36)
         }
 
-        // Encabezado minimalista
+        // Encabezado minimalista con botón de actualización manual
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 28)
+        }
+
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, 28)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(TextView(this).apply {
             text = "SIDD"
@@ -122,7 +133,24 @@ class MainActivity : AppCompatActivity() {
             setTextColor(colorNeonCyan)
             letterSpacing = 0.2f
         })
-        root.addView(header)
+        headerRow.addView(header)
+
+        val btnActualizar = Button(this).apply {
+            text = "Actualizar"
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(colorNeonGreen)
+            background = crearFondoGlass(20f, strokeColor = Color.parseColor("#559EF056"))
+            setPadding(28, 12, 28, 12)
+            setOnClickListener {
+                tvLog.text = "[*] Buscando actualización..."
+                lifecycleScope.launch {
+                    Updater.checkAndUpdate(this@MainActivity, BuildConfig.VERSION_CODE)
+                }
+            }
+        }
+        headerRow.addView(btnActualizar)
+        root.addView(headerRow)
 
         // Pestañas con efecto cristal
         val tabs = TabLayout(this).apply {
