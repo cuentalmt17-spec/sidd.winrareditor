@@ -12,23 +12,25 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.github.junrar.Junrar
 import com.google.android.material.tabs.TabLayout
 import com.sidd.winrareditor.utils.FileTools
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.BufferedInputStream
+import net.sf.sevenzipjbinding.*
+import net.sf.sevenzipjbinding.impl.RandomAccessFileInStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.util.zip.ZipInputStream
+import java.io.RandomAccessFile
 
 class MainActivity : AppCompatActivity() {
 
@@ -44,7 +46,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scrollArchivos: ScrollView
     private var tabActual = 0
 
+    // Lista acumulativa de archivos seleccionados (permite elegir muchos sin borrar los anteriores)
     private val archivosSeleccionados = mutableListOf<Pair<File, CheckBox>>()
+
+    // Contraseña global si el usuario marca "Aplicar a todos"
+    private var passwordGlobal: String? = null
 
     // Paleta minimalista y sobria (Glassmorphism oscuro)
     private val colorBgDark = Color.parseColor("#06090F")
@@ -76,16 +82,18 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            archivosSeleccionados.clear()
-            contenedorArchivos.removeAllViews()
+            var agregados = 0
             var primero: File? = null
 
             for (uri in uris) {
                 val ruta = resolverRutaDesdeArchivoUri(uri)
                 if (ruta != null) {
                     val f = File(ruta)
-                    if (primero == null) primero = f
-                    agregarItemArchivoUI(f)
+                    if (archivosSeleccionados.none { it.first.absolutePath == f.absolutePath }) {
+                        if (primero == null) primero = f
+                        agregarItemArchivoUI(f)
+                        agregados++
+                    }
                 }
             }
 
@@ -94,7 +102,7 @@ class MainActivity : AppCompatActivity() {
                 tvRutaActual.text = it.parent ?: it.absolutePath
             }
             scrollArchivos.visibility = if (archivosSeleccionados.isNotEmpty()) View.VISIBLE else View.GONE
-            tvLog.text = "${archivosSeleccionados.size} archivo(s) listo(s)."
+            tvLog.text = "Se agregaron $agregados archivo(s). Total en lista: ${archivosSeleccionados.size}."
         }
     }
 
@@ -185,19 +193,35 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = 20 }
         }
 
-        cardUbicacion.addView(TextView(this).apply {
+        val filaTopUbic = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        filaTopUbic.addView(TextView(this).apply {
             text = "UBICACIÓN"
             textSize = 10f
             setTextColor(colorTextSecondary)
             letterSpacing = 0.16f
-            setPadding(0, 0, 0, 6)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
+        filaTopUbic.addView(TextView(this).apply {
+            text = "Limpiar lista"
+            textSize = 11f
+            setTextColor(colorAccentBlue)
+            setOnClickListener {
+                archivosSeleccionados.clear()
+                contenedorArchivos.removeAllViews()
+                scrollArchivos.visibility = View.GONE
+                tvLog.text = "Lista limpiada."
+            }
+        })
+        cardUbicacion.addView(filaTopUbic)
 
         tvRutaActual = TextView(this).apply {
             text = "/sdcard/Download"
             textSize = 12f
             setTextColor(colorAccentBlue)
-            setPadding(0, 0, 0, 14)
+            setPadding(0, 4, 0, 14)
         }
         cardUbicacion.addView(tvRutaActual)
 
@@ -334,7 +358,7 @@ class MainActivity : AppCompatActivity() {
             background = crearFondoGlass(28f)
         }
         tvLog = TextView(this).apply {
-            text = "Listo. Selecciona un .zip, .rar o carpeta."
+            text = "Listo. Soporta RAR5, RAR4, ZIP, 7Z, TAR, GZ y más."
             setTextColor(colorTextSecondary)
             textSize = 12f
             typeface = Typeface.MONOSPACE
@@ -392,77 +416,64 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    tvLog.text = "Procesando..."
+                    passwordGlobal = null
+                    tvLog.text = "Iniciando extracción de ${objetivo.size} archivo(s)..."
+
                     lifecycleScope.launch(Dispatchers.IO) {
                         val sb = StringBuilder()
                         var extraidos = 0
                         var renombrados = 0
 
+                        val extsSoportadas = setOf("rar", "zip", "7z", "tar", "gz", "bz2", "xz", "cab", "iso", "001")
+
                         for (f in objetivo) {
-                            when (f.extension.lowercase()) {
-                                "zip" -> {
-                                    val carpetaDestino = File(f.parentFile, f.nameWithoutExtension)
-                                    val archivosZip = extraerZip(f, carpetaDestino)
-                                    if (archivosZip.isNotEmpty()) {
-                                        extraidos += archivosZip.size
-                                        sb.append("[✓] ZIP extraído: ${f.name} (${archivosZip.size} archivos)\n")
-                                        sb.append("    -> ${carpetaDestino.absolutePath}\n")
-                                        if (base.isNotEmpty()) {
-                                            for (ex in archivosZip) {
-                                                val res = FileTools.renombrarExtraido(ex, base)
-                                                if (res.name != ex.name) {
-                                                    renombrados++
-                                                    sb.append("    [R] ${ex.name} -> ${res.name}\n")
-                                                }
-                                            }
+                            if (f.extension.lowercase() in extsSoportadas) {
+                                val carpetaDestino = File(f.parentFile, f.nameWithoutExtension)
+                                var passAUsar: String? = passwordGlobal
+
+                                var resultado = extraerConSevenZip(f, carpetaDestino, passAUsar)
+
+                                // Si pide contraseña y aún no tenemos o falló, preguntamos al usuario
+                                if (resultado.requierePassword) {
+                                    var intentos = 0
+                                    while (resultado.requierePassword && intentos < 3) {
+                                        val entrada = pedirPasswordDialog(f.name) ?: break
+                                        passAUsar = entrada.first
+                                        if (entrada.second) {
+                                            passwordGlobal = passAUsar
                                         }
-                                    } else {
-                                        sb.append("[-] El zip está vacío o no se pudo leer: ${f.name}\n")
+                                        resultado = extraerConSevenZip(f, carpetaDestino, passAUsar)
+                                        intentos++
                                     }
                                 }
-                                "rar" -> {
-                                    val carpetaDestino = File(f.parentFile, f.nameWithoutExtension)
-                                    if (!carpetaDestino.exists()) carpetaDestino.mkdirs()
-                                    try {
-                                        val archivosRar = Junrar.extract(f, carpetaDestino)
-                                        if (archivosRar.isNotEmpty()) {
-                                            val soloArchivos = archivosRar.filter { it.isFile }
-                                            extraidos += soloArchivos.size
-                                            sb.append("[✓] RAR extraído: ${f.name} (${soloArchivos.size} archivos)\n")
-                                            sb.append("    -> ${carpetaDestino.absolutePath}\n")
-                                            if (base.isNotEmpty()) {
-                                                for (ex in soloArchivos) {
-                                                    val res = FileTools.renombrarExtraido(ex, base)
-                                                    if (res.name != ex.name) {
-                                                        renombrados++
-                                                        sb.append("    [R] ${ex.name} -> ${res.name}\n")
-                                                    }
-                                                }
-                                            }
-                                        } else {
-                                            sb.append("[-] No se extrajeron archivos de ${f.name}.\n")
-                                        }
-                                    } catch (e: Exception) {
-                                        sb.append("[!] Error al extraer ${f.name}: ${e.message ?: "Puede ser RAR5 o tener contraseña"}\n")
-                                    }
-                                }
-                                "7z" -> {
-                                    sb.append("[!] ${f.name}: extracción de .7z pendiente de motor nativo.\n")
-                                }
-                                else -> {
+
+                                if (resultado.archivos.isNotEmpty()) {
+                                    extraidos += resultado.archivos.size
+                                    sb.append("[✓] Extraído: ${f.name} (${resultado.archivos.size} archivos)\n")
+                                    sb.append("    -> ${carpetaDestino.absolutePath}\n")
                                     if (base.isNotEmpty()) {
-                                        val res = FileTools.renombrarExtraido(f, base)
-                                        if (res.name != f.name) {
-                                            renombrados++
-                                            sb.append("[R] ${f.name} -> ${res.name}\n")
+                                        for (ex in resultado.archivos) {
+                                            val res = FileTools.renombrarExtraido(ex, base)
+                                            if (res.name != ex.name) {
+                                                renombrados++
+                                                sb.append("    [R] ${ex.name} -> ${res.name}\n")
+                                            }
                                         }
                                     }
+                                } else {
+                                    sb.append("[!] ${f.name}: ${resultado.error ?: "No se pudo extraer"}\n")
+                                }
+                            } else if (base.isNotEmpty()) {
+                                val res = FileTools.renombrarExtraido(f, base)
+                                if (res.name != f.name) {
+                                    renombrados++
+                                    sb.append("[R] ${f.name} -> ${res.name}\n")
                                 }
                             }
                         }
 
                         if (sb.isEmpty()) {
-                            sb.append("No se encontraron archivos .zip/.rar para extraer ni coincidencias para renombrar.")
+                            sb.append("No se encontraron archivos comprimidos soportados.")
                         } else {
                             sb.append("\nResumen: $extraidos extraído(s), $renombrados renombrado(s).")
                         }
@@ -535,36 +546,131 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
-    private fun extraerZip(zipFile: File, destDir: File): List<File> {
+    private data class ResultadoExtraccion(
+        val archivos: List<File>,
+        val requierePassword: Boolean = false,
+        val error: String? = null
+    )
+
+    private fun extraerConSevenZip(
+        archivo: File,
+        destDir: File,
+        password: String?
+    ): ResultadoExtraccion {
         val extraidos = mutableListOf<File>()
-        try {
+        var raf: RandomAccessFile? = null
+        var inArchive: IInArchive? = null
+
+        return try {
             if (!destDir.exists()) destDir.mkdirs()
-            ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zis ->
-                var entry = zis.nextEntry
-                val buffer = ByteArray(8192)
-                while (entry != null) {
-                    val outFile = File(destDir, entry.name)
-                    if (entry.isDirectory) {
-                        outFile.mkdirs()
-                    } else {
-                        outFile.parentFile?.mkdirs()
-                        FileOutputStream(outFile).use { fos ->
-                            var len: Int
-                            while (zis.read(buffer).also { len = it } > 0) {
-                                fos.write(buffer, 0, len)
-                            }
+            raf = RandomAccessFile(archivo, "r")
+            val inStream = RandomAccessFileInStream(raf)
+
+            inArchive = if (password.isNullOrEmpty()) {
+                SevenZip.openInArchive(null, inStream)
+            } else {
+                SevenZip.openInArchive(null, inStream, password)
+            }
+
+            val items = inArchive.numberOfItems
+            var falloPassword = false
+
+            for (i in 0 until items) {
+                val isFolder = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
+                val path = (inArchive.getProperty(i, PropID.PATH) as? String) ?: "archivo_$i"
+                val outFile = File(destDir, path)
+
+                if (isFolder) {
+                    outFile.mkdirs()
+                } else {
+                    outFile.parentFile?.mkdirs()
+                    val result = FileOutputStream(outFile).use { fos ->
+                        val callback = ISequentialOutStream { data ->
+                            fos.write(data)
+                            data.size
                         }
+                        if (password.isNullOrEmpty()) {
+                            inArchive.extractSlow(i, callback)
+                        } else {
+                            inArchive.extractSlow(i, callback, password)
+                        }
+                    }
+
+                    if (result != ExtractOperationResult.OK) {
+                        if (result == ExtractOperationResult.WRONG_PASSWORD ||
+                            result == ExtractOperationResult.DATAERROR
+                        ) {
+                            falloPassword = true
+                            break
+                        }
+                    } else {
                         extraidos.add(outFile)
                     }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
                 }
             }
+
+            if (falloPassword) {
+                ResultadoExtraccion(emptyList(), requierePassword = true, error = "Contraseña requerida o incorrecta")
+            } else {
+                ResultadoExtraccion(extraidos)
+            }
         } catch (e: Exception) {
-            e.printStackTrace()
+            val msg = e.message?.lowercase() ?: ""
+            val esPass = msg.contains("password") || msg.contains("encrypted") || msg.contains("wrong")
+            ResultadoExtraccion(
+                archivos = emptyList(),
+                requierePassword = esPass,
+                error = e.message ?: "Error al extraer"
+            )
+        } finally {
+            try { inArchive?.close() } catch (_: Exception) {}
+            try { raf?.close() } catch (_: Exception) {}
         }
-        return extraidos
     }
+
+    private suspend fun pedirPasswordDialog(nombreArchivo: String): Pair<String, Boolean>? =
+        withContext(Dispatchers.Main) {
+            val deferred = CompletableDeferred<Pair<String, Boolean>?>()
+
+            val container = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(48, 24, 48, 8)
+            }
+
+            val input = EditText(this@MainActivity).apply {
+                hint = "Ingrese la contraseña"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setTextColor(colorTextPrimary)
+                setHintTextColor(colorTextSecondary)
+                background = crearFondoInput(16f)
+                setPadding(24, 18, 24, 18)
+            }
+
+            val cbTodos = CheckBox(this@MainActivity).apply {
+                text = "Aplicar contraseña para todos"
+                setTextColor(colorTextPrimary)
+                buttonTintList = ColorStateList.valueOf(colorAccentBlue)
+                setPadding(0, 16, 0, 0)
+            }
+
+            container.addView(input)
+            container.addView(cbTodos)
+
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Archivo protegido")
+                .setMessage("Ingrese la contraseña para:\n$nombreArchivo")
+                .setView(container)
+                .setCancelable(false)
+                .setPositiveButton("Extraer") { _, _ ->
+                    deferred.complete(input.text.toString() to cbTodos.isChecked)
+                }
+                .setNegativeButton("Omitir") { _, _ ->
+                    deferred.complete(null)
+                }
+                .show()
+
+            deferred.await()
+        }
 
     private fun cargarListaArchivosEnCarpeta(carpeta: File) {
         archivosSeleccionados.clear()
