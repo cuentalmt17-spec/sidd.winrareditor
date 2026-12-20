@@ -46,13 +46,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scrollArchivos: ScrollView
     private var tabActual = 0
 
-    // Lista acumulativa de archivos seleccionados (permite elegir muchos sin borrar los anteriores)
     private val archivosSeleccionados = mutableListOf<Pair<File, CheckBox>>()
-
-    // Contraseña global si el usuario marca "Aplicar a todos"
     private var passwordGlobal: String? = null
 
-    // Paleta minimalista y sobria (Glassmorphism oscuro)
     private val colorBgDark = Color.parseColor("#06090F")
     private val colorGlassFill = Color.parseColor("#331E293B")
     private val colorGlassInput = Color.parseColor("#4D0F172A")
@@ -110,10 +106,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         pedirPermisoAlmacenamiento()
 
-        lifecycleScope.launch {
-            Updater.checkAndUpdate(this@MainActivity, BuildConfig.VERSION_CODE)
-        }
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
@@ -123,7 +115,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(44, 60, 44, 38)
         }
 
-        // Encabezado
+        // Encabezado (sin búsqueda automática de actualización al iniciar)
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -142,10 +134,10 @@ class MainActivity : AppCompatActivity() {
             letterSpacing = 0.12f
         })
         header.addView(TextView(this).apply {
-            text = "ARCHIVE EDITOR"
+            text = "ARCHIVE EDITOR · v${BuildConfig.VERSION_NAME}"
             textSize = 10f
             setTextColor(colorAccentBlue)
-            letterSpacing = 0.22f
+            letterSpacing = 0.18f
         })
         headerRow.addView(header)
 
@@ -159,7 +151,13 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 tvLog.text = "Buscando actualización..."
                 lifecycleScope.launch {
-                    Updater.checkAndUpdate(this@MainActivity, BuildConfig.VERSION_CODE)
+                    Updater.checkAndUpdate(
+                        activity = this@MainActivity,
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        currentVersionName = BuildConfig.VERSION_NAME
+                    ) { estado ->
+                        tvLog.text = estado
+                    }
                 }
             }
         }
@@ -324,7 +322,6 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(cbBorrarPartes)
 
-        // Botón Principal
         btnAccion = Button(this).apply {
             text = "EXTRAER"
             textSize = 13f
@@ -350,7 +347,6 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(btnUnir)
 
-        // Consola minimalista
         val scrollLog = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
@@ -358,7 +354,7 @@ class MainActivity : AppCompatActivity() {
             background = crearFondoGlass(28f)
         }
         tvLog = TextView(this).apply {
-            text = "Listo. Soporta RAR5, RAR4, ZIP, 7Z, TAR, GZ y más."
+            text = "Listo. Soporta RAR5, RAR4, SFX, ZIP, 7Z, TAR y GZ."
             setTextColor(colorTextSecondary)
             textSize = 12f
             typeface = Typeface.MONOSPACE
@@ -423,8 +419,7 @@ class MainActivity : AppCompatActivity() {
                         val sb = StringBuilder()
                         var extraidos = 0
                         var renombrados = 0
-
-                        val extsSoportadas = setOf("rar", "zip", "7z", "tar", "gz", "bz2", "xz", "cab", "iso", "001")
+                        val extsSoportadas = setOf("rar", "zip", "7z", "tar", "gz", "bz2", "xz", "cab", "iso", "001", "exe")
 
                         for (f in objetivo) {
                             if (f.extension.lowercase() in extsSoportadas) {
@@ -433,7 +428,6 @@ class MainActivity : AppCompatActivity() {
 
                                 var resultado = extraerConSevenZip(f, carpetaDestino, passAUsar)
 
-                                // Si pide contraseña y aún no tenemos o falló, preguntamos al usuario
                                 if (resultado.requierePassword) {
                                     var intentos = 0
                                     while (resultado.requierePassword && intentos < 3) {
@@ -552,6 +546,31 @@ class MainActivity : AppCompatActivity() {
         val error: String? = null
     )
 
+    private fun abrirArchivoConFormatos(
+        inStream: IInStream,
+        archivo: File,
+        password: String?
+    ): IInArchive {
+        val intentos = mutableListOf<ArchiveFormat?>(null)
+        if (archivo.extension.lowercase() in listOf("rar", "exe")) {
+            intentos.add(ArchiveFormat.RAR5)
+            intentos.add(ArchiveFormat.RAR)
+        }
+        var ultimoError: Exception? = null
+        for (formato in intentos) {
+            try {
+                return if (password.isNullOrEmpty()) {
+                    SevenZip.openInArchive(formato, inStream)
+                } else {
+                    SevenZip.openInArchive(formato, inStream, password)
+                }
+            } catch (e: Exception) {
+                ultimoError = e
+            }
+        }
+        throw ultimoError ?: SevenZipException("No se pudo abrir el archivo.")
+    }
+
     private fun extraerConSevenZip(
         archivo: File,
         destDir: File,
@@ -566,11 +585,7 @@ class MainActivity : AppCompatActivity() {
             raf = RandomAccessFile(archivo, "r")
             val inStream = RandomAccessFileInStream(raf)
 
-            inArchive = if (password.isNullOrEmpty()) {
-                SevenZip.openInArchive(null, inStream)
-            } else {
-                SevenZip.openInArchive(null, inStream, password)
-            }
+            inArchive = abrirArchivoConFormatos(inStream, archivo, password)
 
             val items = inArchive.numberOfItems
             var falloPassword = false
@@ -616,11 +631,17 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (e: Exception) {
             val msg = e.message?.lowercase() ?: ""
-            val esPass = msg.contains("password") || msg.contains("encrypted") || msg.contains("wrong")
+            val esRarOExe = archivo.extension.lowercase() in listOf("rar", "exe")
+            val esPass = msg.contains("password") ||
+                msg.contains("encrypted") ||
+                msg.contains("wrong") ||
+                msg.contains("open") ||
+                (password.isNullOrEmpty() && esRarOExe)
+
             ResultadoExtraccion(
                 archivos = emptyList(),
                 requierePassword = esPass,
-                error = e.message ?: "Error al extraer"
+                error = if (esPass) "Contraseña requerida o formato SFX cifrado" else (e.message ?: "Error al extraer")
             )
         } finally {
             try { inArchive?.close() } catch (_: Exception) {}
