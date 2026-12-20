@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fondo oscuro principal del ícono -->
+    <color name="bg_dark">#070D11</color>
+
+    <!-- Superficies transparentes (Glassmorphism) -->
+    <color name="glass_fill">#142029CC</color>
+    <color name="glass_stroke">#2B475280</color>
+
+    <!-- Colores neón del ícono -->
+    <color name="neon_green">#9EF056</color>
+    <color name="neon_cyan">#4DD8F0</color>
+
+    <!-- Textos -->
+    <color name="text_primary">#E8F4F8</color>
+    <color name="text_secondary">#7D9AA6</color>
+</resources>
