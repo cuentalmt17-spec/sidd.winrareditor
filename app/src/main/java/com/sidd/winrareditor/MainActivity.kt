@@ -18,6 +18,7 @@ import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.github.junrar.Junrar
 import com.google.android.material.tabs.TabLayout
 import com.sidd.winrareditor.utils.FileTools
 import kotlinx.coroutines.Dispatchers
@@ -45,13 +46,13 @@ class MainActivity : AppCompatActivity() {
 
     private val archivosSeleccionados = mutableListOf<Pair<File, CheckBox>>()
 
-    // Nueva paleta minimalista y sobria (Glassmorphism real)
+    // Paleta minimalista y sobria (Glassmorphism oscuro)
     private val colorBgDark = Color.parseColor("#06090F")
-    private val colorGlassFill = Color.parseColor("#331E293B")      // Cristal translúcido sutil
-    private val colorGlassInput = Color.parseColor("#4D0F172A")     // Fondo input más profundo
-    private val colorGlassStroke = Color.parseColor("#3394A3B8")    // Borde fino cristal
-    private val colorAccentBlue = Color.parseColor("#38BDF8")       // Azul glaciar suave
-    private val colorAccentTeal = Color.parseColor("#2DD4BF")       // Verde agua sutil
+    private val colorGlassFill = Color.parseColor("#331E293B")
+    private val colorGlassInput = Color.parseColor("#4D0F172A")
+    private val colorGlassStroke = Color.parseColor("#3394A3B8")
+    private val colorAccentBlue = Color.parseColor("#38BDF8")
+    private val colorAccentTeal = Color.parseColor("#2DD4BF")
     private val colorTextPrimary = Color.parseColor("#F1F5F9")
     private val colorTextSecondary = Color.parseColor("#94A3B8")
 
@@ -258,7 +259,7 @@ class MainActivity : AppCompatActivity() {
 
         root.addView(cardUbicacion)
 
-        // Campo Nombre base (AHORA OPCIONAL)
+        // Campo Nombre base (opcional)
         etNombreBase = EditText(this).apply {
             hint = "Renombrar (opcional, ej. Goku black)"
             setTextColor(colorTextPrimary)
@@ -299,7 +300,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(cbBorrarPartes)
 
-        // Botón Principal translúcido con acento elegante
+        // Botón Principal
         btnAccion = Button(this).apply {
             text = "EXTRAER"
             textSize = 13f
@@ -333,7 +334,7 @@ class MainActivity : AppCompatActivity() {
             background = crearFondoGlass(28f)
         }
         tvLog = TextView(this).apply {
-            text = "Listo. Selecciona un .zip o carpeta."
+            text = "Listo. Selecciona un .zip, .rar o carpeta."
             setTextColor(colorTextSecondary)
             textSize = 12f
             typeface = Typeface.MONOSPACE
@@ -380,7 +381,7 @@ class MainActivity : AppCompatActivity() {
 
             when (tabActual) {
                 0 -> {
-                    val base = etNombreBase.text.toString().trim() // Ahora es OPCIONAL
+                    val base = etNombreBase.text.toString().trim()
                     val objetivo = when {
                         marcados.isNotEmpty() -> marcados
                         file.exists() && file.isDirectory -> file.listFiles()?.filter { it.isFile } ?: emptyList()
@@ -398,38 +399,70 @@ class MainActivity : AppCompatActivity() {
                         var renombrados = 0
 
                         for (f in objetivo) {
-                            if (f.extension.lowercase() == "zip") {
-                                val carpetaDestino = File(f.parentFile, f.nameWithoutExtension)
-                                val archivosZip = extraerZip(f, carpetaDestino)
-                                if (archivosZip.isNotEmpty()) {
-                                    extraidos += archivosZip.size
-                                    sb.append("[✓] Extraído: ${f.name} (${archivosZip.size} archivos)\n")
-                                    sb.append("    -> ${carpetaDestino.absolutePath}\n")
-                                    if (base.isNotEmpty()) {
-                                        for (ex in archivosZip) {
-                                            val res = FileTools.renombrarExtraido(ex, base)
-                                            if (res.name != ex.name) {
-                                                renombrados++
-                                                sb.append("    [R] ${ex.name} -> ${res.name}\n")
+                            when (f.extension.lowercase()) {
+                                "zip" -> {
+                                    val carpetaDestino = File(f.parentFile, f.nameWithoutExtension)
+                                    val archivosZip = extraerZip(f, carpetaDestino)
+                                    if (archivosZip.isNotEmpty()) {
+                                        extraidos += archivosZip.size
+                                        sb.append("[✓] ZIP extraído: ${f.name} (${archivosZip.size} archivos)\n")
+                                        sb.append("    -> ${carpetaDestino.absolutePath}\n")
+                                        if (base.isNotEmpty()) {
+                                            for (ex in archivosZip) {
+                                                val res = FileTools.renombrarExtraido(ex, base)
+                                                if (res.name != ex.name) {
+                                                    renombrados++
+                                                    sb.append("    [R] ${ex.name} -> ${res.name}\n")
+                                                }
                                             }
                                         }
+                                    } else {
+                                        sb.append("[-] El zip está vacío o no se pudo leer: ${f.name}\n")
                                     }
-                                } else {
-                                    sb.append("[-] El zip está vacío o no se pudo leer: ${f.name}\n")
                                 }
-                            } else if (f.extension.lowercase() in listOf("rar", "7z")) {
-                                sb.append("[!] ${f.name}: extracción nativa de .${f.extension} aún no soportada (solo .zip).\n")
-                            } else if (base.isNotEmpty()) {
-                                val res = FileTools.renombrarExtraido(f, base)
-                                if (res.name != f.name) {
-                                    renombrados++
-                                    sb.append("[R] ${f.name} -> ${res.name}\n")
+                                "rar" -> {
+                                    val carpetaDestino = File(f.parentFile, f.nameWithoutExtension)
+                                    if (!carpetaDestino.exists()) carpetaDestino.mkdirs()
+                                    try {
+                                        val archivosRar = Junrar.extract(f, carpetaDestino)
+                                        if (archivosRar.isNotEmpty()) {
+                                            val soloArchivos = archivosRar.filter { it.isFile }
+                                            extraidos += soloArchivos.size
+                                            sb.append("[✓] RAR extraído: ${f.name} (${soloArchivos.size} archivos)\n")
+                                            sb.append("    -> ${carpetaDestino.absolutePath}\n")
+                                            if (base.isNotEmpty()) {
+                                                for (ex in soloArchivos) {
+                                                    val res = FileTools.renombrarExtraido(ex, base)
+                                                    if (res.name != ex.name) {
+                                                        renombrados++
+                                                        sb.append("    [R] ${ex.name} -> ${res.name}\n")
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            sb.append("[-] No se extrajeron archivos de ${f.name}.\n")
+                                        }
+                                    } catch (e: Exception) {
+                                        sb.append("[!] Error al extraer ${f.name}: ${e.message ?: "Puede ser RAR5 o tener contraseña"}\n")
+                                    }
+                                }
+                                "7z" -> {
+                                    sb.append("[!] ${f.name}: extracción de .7z pendiente de motor nativo.\n")
+                                }
+                                else -> {
+                                    if (base.isNotEmpty()) {
+                                        val res = FileTools.renombrarExtraido(f, base)
+                                        if (res.name != f.name) {
+                                            renombrados++
+                                            sb.append("[R] ${f.name} -> ${res.name}\n")
+                                        }
+                                    }
                                 }
                             }
                         }
 
                         if (sb.isEmpty()) {
-                            sb.append("No se encontraron archivos .zip para extraer ni coincidencias para renombrar.")
+                            sb.append("No se encontraron archivos .zip/.rar para extraer ni coincidencias para renombrar.")
                         } else {
                             sb.append("\nResumen: $extraidos extraído(s), $renombrados renombrado(s).")
                         }
