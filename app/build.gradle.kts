@@ -13,6 +13,10 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildFeatures {
@@ -55,7 +59,6 @@ dependencies {
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Motor para RAR (v4) y formatos comprimidos adicionales
-    implementation("com.github.junrar:junrar:7.5.5")
-    implementation("org.apache.commons:commons-compress:1.26.2")
+    // Motor nativo potente: RAR5, RAR4, 7Z, ZIP, TAR, GZ, BZ2, XZ, etc.
+    implementation("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.02")
 }
