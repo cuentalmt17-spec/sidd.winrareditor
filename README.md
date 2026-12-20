@@ -1,7 +1,9 @@
 <div align="center">
-  <img src="app/src/main/res/drawable/icon.png" alt="Winrar Editor Sidd" width="128" height="128" />
+  <img src="app/src/main/res/drawable/icon.png" alt="Winrar Editor Sidd" width="240" height="240" />
   <h1>Winrar Editor Sidd</h1>
-  <p>Utilidad nativa para Android orientada a la gestión de archivos comprimidos, división/unión en bloques y organización de video.</p>
+  <p>
+    Utilidad nativa para Android orientada a la gestión de archivos comprimidos, división/unión en bloques y organización de video.
+  </p>
   <p>
     <sub>Android · Kotlin · GitHub Actions</sub>
   </p>
