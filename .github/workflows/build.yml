@@ -1,4 +1,4 @@
-name: Build Signed APK & Update JSON
+name: Build Winrar Editor Sidd
 
 on:
   push:
@@ -32,22 +32,43 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon
 
-      - name: Generate version.json
+      - name: Rename APK and Generate version.json
         run: |
-          APK_URL="https://github.com/${{ github.repository }}/releases/download/latest/SiddWinrarEditor.apk"
+          VERSION="1.0.${{ github.run_number }}"
+          cp app/build/outputs/apk/release/app-release.apk WinrarEditorSidd.apk
+          APK_URL="https://github.com/${{ github.repository }}/releases/download/latest/WinrarEditorSidd.apk"
+
           cat <<EOF > version.json
           {
             "versionCode": ${{ github.run_number }},
-            "versionName": "1.0.${{ github.run_number }}",
+            "versionName": "$VERSION",
             "apkUrl": "$APK_URL"
           }
+          EOF
+
+      - name: Create Release Notes
+        run: |
+          cat <<EOF > RELEASE_NOTES.md
+          ### Winrar Editor Sidd v1.0.${{ github.run_number }}
+
+          Actualización compilada y firmada automáticamente.
+
+          **Cambios incluidos**
+          - Motor nativo de extracción para RAR5, RAR4, 7Z, ZIP, TAR y GZ
+          - Soporte para archivos protegidos con contraseña (con opción para aplicar a todos)
+          - Selección múltiple acumulativa de archivos y selector visual de carpetas
+          - Interfaz minimalista con transparencia y modo oscuro
+
+          ---
+          **Instalación:** Descarga \`WinrarEditorSidd.apk\` e instálalo directamente encima de la versión anterior.
           EOF
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "Latest Build (1.0.${{ github.run_number }})"
+          name: "Winrar Editor Sidd v1.0.${{ github.run_number }}"
+          body_path: RELEASE_NOTES.md
           files: |
-            app/build/outputs/apk/release/app-release.apk
+            WinrarEditorSidd.apk
             version.json
