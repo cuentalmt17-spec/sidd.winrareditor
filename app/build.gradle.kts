@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val buildNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+
 android {
     namespace = "com.sidd.winrareditor"
     compileSdk = 34
@@ -11,8 +13,8 @@ android {
         applicationId = "com.sidd.winrareditor"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = buildNum
+        versionName = "1.0.$buildNum"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -59,6 +61,5 @@ dependencies {
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Motor nativo potente: RAR5, RAR4, 7Z, ZIP, TAR, GZ, BZ2, XZ, etc.
     implementation("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.02")
 }
