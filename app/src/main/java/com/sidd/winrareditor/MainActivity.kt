@@ -120,7 +120,6 @@ class MainActivity : AppCompatActivity() {
         configurarBarraEstadoOscura()
         pedirPermisoAlmacenamiento()
 
-        // Nota 4: Deslizar izquierda/derecha para cambiar de pestaña
         gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(
                 e1: MotionEvent?,
@@ -157,7 +156,6 @@ class MainActivity : AppCompatActivity() {
         }
         rootOuter.addView(root)
 
-        // Nota 5: Header completo + botón Actualizar estilizado
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -205,7 +203,6 @@ class MainActivity : AppCompatActivity() {
         })
         root.addView(headerRow)
 
-        // Tabs
         tabs = TabLayout(this).apply {
             background = UiTheme.crearFondoGlass(26f)
             setTabTextColors(UiTheme.textSecondary, UiTheme.textPrimary)
@@ -221,7 +218,6 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(tabs)
 
-        // Tarjeta Ubicación + Nota 3: Lista de capítulos más grande y estética
         val cardUbicacion = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = UiTheme.crearFondoGlass(30f)
@@ -362,7 +358,6 @@ class MainActivity : AppCompatActivity() {
         cardUbicacion.addView(scrollArchivos)
         root.addView(cardUbicacion)
 
-        // Tarjeta Destino
         layoutDestino = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = UiTheme.crearFondoGlass(26f)
@@ -455,7 +450,6 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(layoutDestino)
 
-        // Opciones exclusivas de pestaña Partir/Unir
         etTamanoMB = EditText(this).apply {
             hint = "Tamaño por parte en MB (ej. 1024 = 1GB)"
             setText("1024")
@@ -482,7 +476,6 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(cbBorrarPartes)
 
-        // Botones de acción
         btnAccion = Button(this).apply {
             text = "EXTRAER"
             textSize = 13f
@@ -508,7 +501,6 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(btnUnir)
 
-        // Nota 3: Progreso rediseñado
         layoutProgresoExtraccion = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -553,7 +545,6 @@ class MainActivity : AppCompatActivity() {
         layoutProgresoExtraccion.addView(barraProgresoExtraccion)
         root.addView(layoutProgresoExtraccion)
 
-        // Nota 3: Tarjeta de estado / resumen más estética
         val cardLog = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = UiTheme.crearCardOpaca(26f, "#FF0B111B", "#2694A3B8")
@@ -643,13 +634,32 @@ class MainActivity : AppCompatActivity() {
                 nombreBaseGlobal = ""
                 eliminarGlobal = false
 
-                layoutProgresoExtraccion.visibility = View.VISIBLE
-                barraProgresoExtraccion.progress = 0
-                tvProgresoExtraccion.text = "Preparando ${objetivo.size} archivo(s)..."
-                tvProgresoPct.text = "0%"
-                actualizarEstado("Extrayendo...", "Iniciando proceso.")
-
                 lifecycleScope.launch(Dispatchers.IO) {
+                    val opciones = Dialogs.pedirOpcionesExtraccion(
+                        context = this@MainActivity,
+                        totalArchivos = objetivo.size,
+                        nombreBaseActual = nombreBaseGlobal,
+                        eliminarActual = eliminarGlobal
+                    )
+                    if (opciones is RespuestaPassword.Cancelar) {
+                        withContext(Dispatchers.Main) {
+                            actualizarEstado("Cancelado", "Extracción cancelada por el usuario.")
+                        }
+                        return@launch
+                    }
+                    if (opciones is RespuestaPassword.Extraer) {
+                        nombreBaseGlobal = opciones.nombreBase
+                        eliminarGlobal = opciones.eliminarAlExtraer
+                    }
+
+                    withContext(Dispatchers.Main) {
+                        layoutProgresoExtraccion.visibility = View.VISIBLE
+                        barraProgresoExtraccion.progress = 0
+                        tvProgresoExtraccion.text = "Preparando ${objetivo.size} archivo(s)..."
+                        tvProgresoPct.text = "0%"
+                        actualizarEstado("Extrayendo...", "Iniciando proceso.")
+                    }
+
                     val sb = StringBuilder()
                     var extraidos = 0
                     var renombrados = 0
