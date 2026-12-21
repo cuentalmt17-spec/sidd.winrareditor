@@ -87,7 +87,7 @@ object MkvInspector {
     }
 
     // --- Mini lector EBML para extraer TrackEntry reales ---
-    private class EbmlReader(private val buf: ByteArray, private val start: Int = 0, private val end: Int = buf.size) {
+    private class EbmlReader(val buf: ByteArray, private val start: Int = 0, private val end: Int = buf.size) {
         var pos = start
 
         fun hasNext(): Boolean = pos < end
