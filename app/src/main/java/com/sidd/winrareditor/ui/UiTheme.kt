@@ -1,0 +1,54 @@
+package com.sidd.winrareditor.ui
+
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+
+object UiTheme {
+    val bgDark = Color.parseColor("#06090F")
+    val glassFill = Color.parseColor("#331E293B")
+    val glassInput = Color.parseColor("#4D0F172A")
+    val glassStroke = Color.parseColor("#3394A3B8")
+    val dialogBg = Color.parseColor("#F7070D18")
+    val accentBlue = Color.parseColor("#38BDF8")
+    val accentTeal = Color.parseColor("#2DD4BF")
+    val textPrimary = Color.parseColor("#F1F5F9")
+    val textSecondary = Color.parseColor("#94A3B8")
+
+    fun crearFondoDialog(): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = 36f
+        setColor(dialogBg)
+        setStroke(2, Color.parseColor("#4D38BDF8"))
+    }
+
+    fun crearFondoGlass(radius: Float, strokeColor: Int = glassStroke): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(glassFill)
+            setStroke(1, strokeColor)
+        }
+
+    fun crearFondoInput(radius: Float): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = radius
+        setColor(glassInput)
+        setStroke(1, Color.parseColor("#2694A3B8"))
+    }
+
+    fun crearBotonPrincipal(radius: Float): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.LEFT_RIGHT,
+        intArrayOf(Color.parseColor("#0284C7"), Color.parseColor("#0D9488"))
+    ).apply {
+        cornerRadius = radius
+        setStroke(1, Color.parseColor("#6638BDF8"))
+    }
+
+    fun crearCardOpaca(radius: Float, fillHex: String, strokeHex: String): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(Color.parseColor(fillHex))
+            setStroke(1, Color.parseColor(strokeHex))
+        }
+}
