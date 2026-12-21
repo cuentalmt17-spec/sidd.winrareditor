@@ -1,231 +1,199 @@
 package com.sidd.winrareditor
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
+import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.FileProvider
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import com.sidd.winrareditor.ui.UiTheme
 
-object Updater {
-    private const val VERSION_URL =
-        "https://github.com/cuentalmt17-spec/sidd.winrareditor/releases/download/latest/version.json"
+class ProgresoActualizacionDialog(
+    private val activity: Activity,
+    private val versionObjetivo: String,
+    private val onCancelar: (() -> Unit)? = null
+) {
+    private val tvSubtitulo: TextView
+    private val tvBytes: TextView
+    private val tvPct: TextView
+    private val progressBar: ProgressBar
+    private val dialog: AlertDialog
 
-    suspend fun checkAndUpdate(
-        activity: Activity,
-        currentVersionCode: Int,
-        currentVersionName: String,
-        onStatus: (String) -> Unit
-    ) {
-        withContext(Dispatchers.IO) {
-            try {
-                val jsonText = descargarTexto(VERSION_URL)
-                val json = JSONObject(jsonText)
-                val remoteCode = json.getInt("versionCode")
-                val remoteName = json.optString("versionName", "$remoteCode")
-                val apkUrl = json.getString("apkUrl")
-
-                val hayNuevaVersion = remoteCode > currentVersionCode ||
-                    (remoteCode == currentVersionCode && remoteName != currentVersionName)
-
-                if (hayNuevaVersion) {
-                    withContext(Dispatchers.Main) {
-                        onStatus("Nueva versión v$remoteName encontrada (tienes v$currentVersionName).")
-                    }
-                    descargarEInstalar(activity, apkUrl, remoteName, onStatus)
-                } else {
-                    withContext(Dispatchers.Main) {
-                        val msg = "Ya tienes la última versión (v$currentVersionName · build $currentVersionCode)."
-                        onStatus(msg)
-                        Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    val msg = "Error al buscar actualización: ${e.message}"
-                    onStatus(msg)
-                    Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
-                }
-            }
+    init {
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiTheme.crearFondoDialog()
+            setPadding(44, 38, 44, 34)
         }
-    }
 
-    private fun descargarTexto(urlString: String): String {
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 10_000
-            readTimeout = 10_000
-            setRequestProperty("User-Agent", "WinrarEditorSidd")
-            setRequestProperty("Cache-Control", "no-cache")
+        // Encabezado: ícono + título + chip de versión
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 10)
         }
-        return conn.inputStream.bufferedReader().use { it.readText() }.also {
-            conn.disconnect()
+
+        val ivIcon = ImageView(activity).apply {
+            setImageResource(R.drawable.ic_refresh_minimal)
+            setColorFilter(UiTheme.accentTeal)
+            layoutParams = LinearLayout.LayoutParams(44, 44).apply { marginEnd = 14 }
         }
-    }
 
-    private suspend fun descargarEInstalar(
-        activity: Activity,
-        apkUrl: String,
-        remoteName: String,
-        onStatus: (String) -> Unit
-    ) {
-        val cacheDir = activity.externalCacheDir ?: activity.cacheDir
-        val apkFile = File(cacheDir, "WinrarEditorSidd_update.apk")
+        val colTitulo = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        colTitulo.addView(TextView(activity).apply {
+            text = "Actualizando"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(UiTheme.textPrimary)
+        })
+        tvSubtitulo = TextView(activity).apply {
+            text = "Winrar Editor Sidd · $versionObjetivo"
+            textSize = 12f
+            setTextColor(UiTheme.textSecondary)
+            setPadding(0, 2, 0, 0)
+        }
+        colTitulo.addView(tvSubtitulo)
 
-        var dialog: AlertDialog? = null
-        var tvPorcentaje: TextView? = null
-        var progressBar: ProgressBar? = null
+        val chipVersion = TextView(activity).apply {
+            text = versionObjetivo
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(UiTheme.accentTeal)
+            background = UiTheme.crearCardOpaca(14f, "#FF0B242B", "#552DD4BF")
+            setPadding(16, 8, 16, 8)
+        }
 
-        withContext(Dispatchers.Main) {
-            val card = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 36f
-                    setColor(Color.parseColor("#CC0F172A"))
-                    setStroke(2, Color.parseColor("#4D38BDF8"))
-                }
-                setPadding(52, 46, 52, 46)
-            }
+        header.addView(ivIcon)
+        header.addView(colTitulo)
+        header.addView(chipVersion)
+        card.addView(header)
 
-            val tvTitulo = TextView(activity).apply {
-                text = "Actualizando"
-                textSize = 18f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#F1F5F9"))
-                letterSpacing = 0.04f
-            }
+        // Barra degradada azul -> turquesa
+        val track = GradientDrawable().apply {
+            cornerRadius = 999f
+            setColor(Color.parseColor("#2294A3B8"))
+        }
+        val fill = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(UiTheme.accentBlue, UiTheme.accentTeal)
+        ).apply { cornerRadius = 999f }
 
-            val tvSub = TextView(activity).apply {
-                text = "Winrar Editor Sidd · v$remoteName"
-                textSize = 12f
-                setTextColor(Color.parseColor("#94A3B8"))
-                setPadding(0, 6, 0, 24)
-            }
+        val layer = LayerDrawable(arrayOf(track, ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL))).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
 
-            progressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 100
-                progress = 0
-                progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#38BDF8"))
-                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#3394A3B8"))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 18
-                ).apply { bottomMargin = 16 }
-            }
+        progressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = 0
+            progressDrawable = layer
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                20
+            ).apply { topMargin = 16; bottomMargin = 14 }
+        }
+        card.addView(progressBar)
 
-            tvPorcentaje = TextView(activity).apply {
-                text = "0%"
-                textSize = 14f
-                typeface = Typeface.MONOSPACE
-                setTextColor(Color.parseColor("#2DD4BF"))
+        // Fila de métricas: cuánto va / cuánto pesa + %
+        val filaStats = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        tvBytes = TextView(activity).apply {
+            text = "Preparando descarga..."
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(UiTheme.textSecondary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tvPct = TextView(activity).apply {
+            text = "0%"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(UiTheme.accentTeal)
+        }
+        filaStats.addView(tvBytes)
+        filaStats.addView(tvPct)
+        card.addView(filaStats)
+
+        if (onCancelar != null) {
+            val filaBtn = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
+                setPadding(0, 22, 0, 0)
             }
-
-            card.addView(tvTitulo)
-            card.addView(tvSub)
-            card.addView(progressBar)
-            card.addView(tvPorcentaje)
-
-            dialog = AlertDialog.Builder(activity)
-                .setView(card)
-                .setCancelable(false)
-                .create()
-
-            dialog?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            dialog?.show()
+            filaBtn.addView(Button(activity).apply {
+                text = "Cancelar"
+                isAllCaps = false
+                textSize = 12f
+                setTextColor(Color.parseColor("#F87171"))
+                background = UiTheme.crearFondoGlass(16f, Color.parseColor("#40F87171"))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 82)
+                setPadding(24, 0, 24, 0)
+                setOnClickListener {
+                    onCancelar.invoke()
+                    dismiss()
+                }
+            })
+            card.addView(filaBtn)
         }
 
-        try {
-            val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 15_000
-                readTimeout = 60_000
-                setRequestProperty("User-Agent", "WinrarEditorSidd")
+        dialog = AlertDialog.Builder(activity)
+            .setView(card)
+            .setCancelable(false)
+            .create()
+
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.58f)
+        }
+        UiTheme.aplicarBlurDialog(activity, dialog)
+    }
+
+    fun show() {
+        if (!activity.isFinishing && !activity.isDestroyed && !dialog.isShowing) {
+            dialog.show()
+        }
+    }
+
+    fun actualizar(bytesDescargados: Long, totalBytes: Long, estadoExtra: String? = null) {
+        activity.runOnUiThread {
+            if (!estadoExtra.isNullOrBlank()) {
+                tvSubtitulo.text = estadoExtra
             }
-
-            val totalBytes = conn.contentLengthLong
-            var downloadedBytes = 0L
-            var lastPercent = -1
-
-            conn.inputStream.use { input ->
-                apkFile.outputStream().use { output ->
-                    val buffer = ByteArray(8192)
-                    var count: Int
-                    while (input.read(buffer).also { count = it } != -1) {
-                        output.write(buffer, 0, count)
-                        downloadedBytes += count
-                        if (totalBytes > 0) {
-                            val percent = ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                withContext(Dispatchers.Main) {
-                                    progressBar?.progress = percent
-                                    tvPorcentaje?.text = "$percent%"
-                                    onStatus("Descargando v$remoteName...$percent%")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            conn.disconnect()
-
-            withContext(Dispatchers.Main) {
-                dialog?.dismiss()
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                    !activity.packageManager.canRequestPackageInstalls()
-                ) {
-                    onStatus("Activa 'Instalar apps desconocidas' para instalar v$remoteName.")
-                    Toast.makeText(
-                        activity,
-                        "Activa 'Instalar apps desconocidas' para continuar.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    val permIntent = Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:${activity.packageName}")
-                    )
-                    activity.startActivity(permIntent)
-                    return@withContext
-                }
-
-                onStatus("Descarga completa. Abriendo instalador de v$remoteName...")
-                val uri: Uri = FileProvider.getUriForFile(
-                    activity,
-                    "${activity.packageName}.fileprovider",
-                    apkFile
-                )
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                activity.startActivity(intent)
-            }
-        } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                dialog?.dismiss()
-                val msg = "Error al descargar la actualización: ${e.message}"
-                onStatus(msg)
-                Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+            if (totalBytes > 0L) {
+                val pct = ((bytesDescargados * 100.0) / totalBytes).coerceIn(0.0, 100.0)
+                progressBar.progress = (pct * 10).toInt()
+                tvPct.text = "${pct.toInt()}%"
+                tvBytes.text = "${formatearMb(bytesDescargados)} / ${formatearMb(totalBytes)}"
+            } else {
+                progressBar.isIndeterminate = true
+                tvBytes.text = "${formatearMb(bytesDescargados)} descargados"
+                tvPct.text = "..."
             }
         }
     }
+
+    fun dismiss() {
+        activity.runOnUiThread {
+            if (dialog.isShowing) dialog.dismiss()
+        }
+    }
+
+    private fun formatearMb(bytes: Long): String =
+        String.format("%.1f MB", bytes / (1024.0 * 1024.0))
 }
