@@ -18,7 +18,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 sealed class RespuestaPassword {
-    data class Extraer(val password: String, val aplicarATodos: Boolean) : RespuestaPassword()
+    data class Extraer(
+        val password: String,
+        val aplicarATodos: Boolean,
+        val nombreBase: String,
+        val eliminarAlExtraer: Boolean
+    ) : RespuestaPassword()
     object Omitir : RespuestaPassword()
     object Cancelar : RespuestaPassword()
 }
@@ -163,9 +168,7 @@ object Dialogs {
 
                 val ivFolder = ImageView(context).apply {
                     setImageResource(R.drawable.ic_folder_minimal)
-                    layoutParams = LinearLayout.LayoutParams(54, 54).apply {
-                        marginEnd = 16
-                    }
+                    layoutParams = LinearLayout.LayoutParams(54, 54).apply { marginEnd = 16 }
                 }
 
                 val tvNombre = TextView(context).apply {
@@ -213,9 +216,7 @@ object Dialogs {
 
                 val ivFile = ImageView(context).apply {
                     setImageResource(R.drawable.ic_archive_minimal)
-                    layoutParams = LinearLayout.LayoutParams(54, 54).apply {
-                        marginEnd = 16
-                    }
+                    layoutParams = LinearLayout.LayoutParams(54, 54).apply { marginEnd = 16 }
                     setOnClickListener { cb.isChecked = !cb.isChecked }
                 }
 
@@ -278,6 +279,7 @@ object Dialogs {
 
         val dialog = AlertDialog.Builder(context).setView(card).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        UiTheme.aplicarBlurDialog(context, dialog)
 
         val filaPie = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -359,6 +361,7 @@ object Dialogs {
 
         val dialog = AlertDialog.Builder(context).setView(card).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        UiTheme.aplicarBlurDialog(context, dialog)
 
         val fila = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -425,6 +428,7 @@ object Dialogs {
 
         val dialog = AlertDialog.Builder(context).setView(card).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        UiTheme.aplicarBlurDialog(context, dialog)
 
         val listaLayout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         for (r in rutas) {
@@ -488,9 +492,12 @@ object Dialogs {
     suspend fun pedirPasswordDialog(
         context: Context,
         nombreArchivo: String,
-        mostrarAplicarTodos: Boolean
+        totalArchivos: Int,
+        nombreBaseActual: String,
+        eliminarActual: Boolean
     ): RespuestaPassword = withContext(Dispatchers.Main) {
         val deferred = CompletableDeferred<RespuestaPassword>()
+        val mostrarTodos = totalArchivos > 1
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -520,7 +527,7 @@ object Dialogs {
             text = "Ingrese la contraseña para:\n$nombreArchivo"
             textSize = 12.5f
             setTextColor(UiTheme.textSecondary)
-            setPadding(0, 8, 0, 22)
+            setPadding(0, 8, 0, 20)
         })
 
         val input = EditText(context).apply {
@@ -534,7 +541,7 @@ object Dialogs {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 14 }
+            ).apply { bottomMargin = 12 }
         }
 
         val cbVer = CheckBox(context).apply {
@@ -558,8 +565,44 @@ object Dialogs {
             textSize = 12.5f
             setTextColor(UiTheme.textPrimary)
             buttonTintList = ColorStateList.valueOf(UiTheme.accentBlue)
-            visibility = if (mostrarAplicarTodos) View.VISIBLE else View.GONE
-            setPadding(0, 4, 0, 14)
+            visibility = if (mostrarTodos) View.VISIBLE else View.GONE
+            setPadding(0, 4, 0, 8)
+        }
+
+        // Separador sutil + Nota 2 dentro del cartel
+        val separador = View(context).apply {
+            setBackgroundColor(Color.parseColor("#2694A3B8"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
+                topMargin = 14
+                bottomMargin = 14
+            }
+        }
+
+        val etRenombrar = EditText(context).apply {
+            hint = "Renombrado automático (opcional, ejemplo Vinland Saga x.y.mkv)"
+            setText(nombreBaseActual)
+            setTextColor(UiTheme.textPrimary)
+            setHintTextColor(UiTheme.textSecondary)
+            textSize = 12f
+            background = UiTheme.crearFondoInput(16f)
+            setPadding(22, 16, 22, 16)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 10 }
+        }
+
+        val cbEliminar = CheckBox(context).apply {
+            text = if (totalArchivos > 1) {
+                "Eliminar archivos comprimidos al extraer"
+            } else {
+                "Eliminar archivo comprimido al extraer"
+            }
+            isChecked = eliminarActual
+            textSize = 12f
+            setTextColor(UiTheme.textSecondary)
+            buttonTintList = ColorStateList.valueOf(UiTheme.accentBlue)
+            setPadding(4, 0, 0, 12)
         }
 
         val dialog = AlertDialog.Builder(context)
@@ -567,11 +610,12 @@ object Dialogs {
             .setCancelable(false)
             .create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        UiTheme.aplicarBlurDialog(context, dialog)
 
         val fila = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
-            setPadding(0, 14, 0, 0)
+            setPadding(0, 10, 0, 0)
         }
         fila.addView(Button(context).apply {
             text = "Cancelar"
@@ -617,7 +661,9 @@ object Dialogs {
                 deferred.complete(
                     RespuestaPassword.Extraer(
                         password = input.text.toString(),
-                        aplicarATodos = mostrarAplicarTodos && cbTodos.isChecked
+                        aplicarATodos = mostrarTodos && cbTodos.isChecked,
+                        nombreBase = etRenombrar.text.toString().trim(),
+                        eliminarAlExtraer = cbEliminar.isChecked
                     )
                 )
             }
@@ -626,6 +672,9 @@ object Dialogs {
         card.addView(input)
         card.addView(cbVer)
         card.addView(cbTodos)
+        card.addView(separador)
+        card.addView(etRenombrar)
+        card.addView(cbEliminar)
         card.addView(fila)
 
         dialog.show()
