@@ -778,8 +778,9 @@ class MainActivity : AppCompatActivity() {
         tvLog = TextView(this).apply {
             text = estadosPorTab[0].log
             setTextColor(UiTheme.textSecondary)
-            textSize = 12f
-            setLineSpacing(6f, 1f)
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setLineSpacing(5f, 1f)
             minHeight = 96
         }
         cardLog.addView(tvEstadoTitulo)
@@ -1094,17 +1095,13 @@ class MainActivity : AppCompatActivity() {
                 if (videos.isEmpty()) {
                     actualizarEstadoTab(2, "Sin MKV", "No se encontraron archivos .mkv en $ruta")
                 } else {
-                    actualizarEstadoTab(2, "Analizando ${videos.size} MKV...", "Leyendo pistas de video, audio y subtítulos...")
+                    actualizarEstadoTab(2, "Analizando ${videos.size} MKV...", "Leyendo video, audio, subtítulos y duración...")
                     lifecycleScope.launch(Dispatchers.IO) {
                         val baseName = etNombreMkv.text.toString().trim()
                         val totalTemp = etTotalTemporada.text.toString().trim()
                         val bloques = videos.map { vid ->
-                            val info = MkvInspector.analizar(vid)
-                            if (baseName.isNotEmpty()) {
-                                "$info\n   → ${construirNombreMkv(baseName, vid, totalTemp)}"
-                            } else {
-                                info
-                            }
+                            val sugerido = if (baseName.isNotEmpty()) construirNombreMkv(baseName, vid, totalTemp) else null
+                            MkvInspector.analizar(vid, sugerido)
                         }
                         actualizarEstadoTab(2, "MKV analizados (${videos.size})", bloques.joinToString("\n\n"))
                     }
