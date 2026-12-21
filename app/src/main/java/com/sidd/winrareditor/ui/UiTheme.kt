@@ -1,7 +1,11 @@
 package com.sidd.winrareditor.ui
 
+import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.widget.TextView
+import androidx.core.content.ContextCompat
 
 object UiTheme {
     val bgDark = Color.parseColor("#06090F")
@@ -51,4 +55,19 @@ object UiTheme {
             setColor(Color.parseColor(fillHex))
             setStroke(1, Color.parseColor(strokeHex))
         }
+
+    fun aplicarIcono(
+        context: Context,
+        view: TextView,
+        resId: Int,
+        sizeDp: Int = 18,
+        paddingDp: Int = 8
+    ) {
+        val d: Drawable = ContextCompat.getDrawable(context, resId)?.mutate() ?: return
+        val density = context.resources.displayMetrics.density
+        val sizePx = (sizeDp * density).toInt()
+        d.setBounds(0, 0, sizePx, sizePx)
+        view.setCompoundDrawables(d, null, null, null)
+        view.compoundDrawablePadding = (paddingDp * density).toInt()
+    }
 }
