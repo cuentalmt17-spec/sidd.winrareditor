@@ -140,12 +140,13 @@ class MainActivity : AppCompatActivity() {
         })
         headerRow.addView(header)
         headerRow.addView(Button(this).apply {
-            text = "↻ Actualizar"
+            text = "Actualizar"
             isAllCaps = false
             textSize = 12f
             setTextColor(UiTheme.accentTeal)
             background = UiTheme.crearFondoGlass(22f, Color.parseColor("#4D2DD4BF"))
-            setPadding(28, 10, 28, 10)
+            setPadding(24, 10, 26, 10)
+            UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_refresh_minimal, sizeDp = 16, paddingDp = 6)
             setOnClickListener {
                 tvLog.text = "↻ Buscando actualización..."
                 lifecycleScope.launch {
@@ -195,9 +196,10 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         filaTopUbic.addView(TextView(this).apply {
-            text = "× Limpiar lista"
+            text = "Limpiar lista"
             textSize = 11f
             setTextColor(UiTheme.accentBlue)
+            UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_trash_minimal, sizeDp = 14, paddingDp = 5)
             setOnClickListener {
                 archivosSeleccionados.clear()
                 contenedorArchivos.removeAllViews()
@@ -235,12 +237,14 @@ class MainActivity : AppCompatActivity() {
             weightSum = 2f
         }
         filaBotones.addView(Button(this).apply {
-            text = "▤ Explorar"
+            text = "Explorar"
             isAllCaps = false
             textSize = 12.5f
             setTextColor(UiTheme.textPrimary)
             background = UiTheme.crearFondoGlass(20f, Color.parseColor("#4D38BDF8"))
             layoutParams = LinearLayout.LayoutParams(0, 96, 1f).apply { marginEnd = 8 }
+            setPadding(24, 0, 24, 0)
+            UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_folder_minimal, sizeDp = 17, paddingDp = 8)
             setOnClickListener {
                 Dialogs.abrirExplorador(this@MainActivity, File(ultimaCarpetaNavegada), soloCarpetas = false) { dir, sel ->
                     val rutaLimpia = ArchiveExtractor.normalizarRuta(dir.absolutePath)
@@ -266,12 +270,14 @@ class MainActivity : AppCompatActivity() {
             }
         })
         filaBotones.addView(Button(this).apply {
-            text = "◇ Selector Android"
+            text = "Selector Android"
             isAllCaps = false
             textSize = 12.5f
             setTextColor(UiTheme.textPrimary)
             background = UiTheme.crearFondoGlass(20f, Color.parseColor("#402DD4BF"))
             layoutParams = LinearLayout.LayoutParams(0, 96, 1f).apply { marginStart = 8 }
+            setPadding(20, 0, 20, 0)
+            UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_archive_minimal, sizeDp = 17, paddingDp = 8)
             setOnClickListener { pickFilesSistema.launch(arrayOf("*/*")) }
         })
         cardUbicacion.addView(filaBotones)
@@ -330,13 +336,14 @@ class MainActivity : AppCompatActivity() {
         }
         filaDestinoExtra.addView(tvDestinoPersonalizado)
         filaDestinoExtra.addView(Button(this).apply {
-            text = "▤ Cambiar"
+            text = "Cambiar"
             isAllCaps = false
             textSize = 11f
             setTextColor(UiTheme.textPrimary)
             background = UiTheme.crearFondoGlass(16f, Color.parseColor("#4D38BDF8"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 74).apply { marginStart = 8 }
-            setPadding(20, 0, 20, 0)
+            setPadding(16, 0, 18, 0)
+            UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_folder_minimal, sizeDp = 15, paddingDp = 6)
             setOnClickListener {
                 Dialogs.abrirExplorador(this@MainActivity, File(destinoPersonalizado), soloCarpetas = true) { dir, _ ->
                     val limpia = ArchiveExtractor.normalizarRuta(dir.absolutePath)
@@ -347,13 +354,14 @@ class MainActivity : AppCompatActivity() {
             }
         })
         filaDestinoExtra.addView(Button(this).apply {
-            text = "∗ Guardadas"
+            text = "Guardadas"
             isAllCaps = false
             textSize = 11f
             setTextColor(UiTheme.accentTeal)
             background = UiTheme.crearFondoGlass(16f, Color.parseColor("#402DD4BF"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 74).apply { marginStart = 6 }
-            setPadding(18, 0, 18, 0)
+            setPadding(16, 0, 18, 0)
+            UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_bookmark_minimal, sizeDp = 15, paddingDp = 6)
             setOnClickListener {
                 Dialogs.mostrarHistorialDestinos(this@MainActivity, obtenerHistorialDestinos()) { r ->
                     destinoPersonalizado = r
@@ -496,7 +504,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = 16 }
         }
         tvLog = TextView(this).apply {
-            text = "Listo. Toca '▤ Explorar' para ver solo archivos comprimidos."
+            text = "Listo. Toca 'Explorar' para ver solo archivos comprimidos."
             setTextColor(UiTheme.textSecondary)
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
@@ -584,7 +592,7 @@ class MainActivity : AppCompatActivity() {
                             val globalPct = (((idx * 100) + itemPct) / totalArchivos).coerceIn(0, 100)
                             runOnUiThread {
                                 barraProgresoExtraccion.progress = globalPct
-                                tvProgresoExtraccion.text = "◇ $numeroActual/$totalArchivos · $globalPct% (${f.name})"
+                                tvProgresoExtraccion.text = "$numeroActual/$totalArchivos · $globalPct% (${f.name})"
                             }
                         }
 
@@ -758,11 +766,12 @@ class MainActivity : AppCompatActivity() {
             buttonTintList = ColorStateList.valueOf(UiTheme.accentBlue)
         }
         val tv = TextView(this).apply {
-            text = "◇  ${archivo.name}"
+            text = archivo.name
             setTextColor(UiTheme.textPrimary)
             textSize = 11.5f
             setSingleLine(true)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_archive_minimal, sizeDp = 16, paddingDp = 8)
         }
         fila.addView(cb)
         fila.addView(tv)
