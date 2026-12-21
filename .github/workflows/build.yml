@@ -32,7 +32,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon
 
-      - name: Rename APK and Generate version.json
+      - name: Prepare APK and Metadata
         run: |
           VERSION="1.0.${{ github.run_number }}"
           cp app/build/outputs/apk/release/app-release.apk WinrarEditorSidd.apk
@@ -46,22 +46,31 @@ jobs:
           }
           EOF
 
-      - name: Create Release Notes
-        run: |
           cat <<EOF > RELEASE_NOTES.md
-          ### Winrar Editor Sidd v1.0.${{ github.run_number }}
+          Compilación automática firmada para **Winrar Editor Sidd** (`v$VERSION`).
 
-          Actualización compilada y firmada automáticamente.
-
-          **Cambios incluidos**
-          - Motor nativo de extracción para RAR5, RAR4, 7Z, ZIP, TAR y GZ
-          - Soporte para archivos protegidos con contraseña (con opción para aplicar a todos)
-          - Selección múltiple acumulativa de archivos y selector visual de carpetas
-          - Interfaz minimalista con transparencia y modo oscuro
+          ### Qué incluye
+          - Motor nativo **sevenzipjbinding** para `.rar`, `.rar5`, `.7z`, `.zip` y formatos compatibles
+          - Contraseña maestra (`M`) con excepciones (`X`), intentos ilimitados e historial local
+          - Renombrado automático estricto por patrón `x.y` (respetando subtítulos y extras)
+          - Pestañas aisladas (**Extraer**, **Partir/Unir** y **MKV**) con `WorkService` y bloqueo anti-duplicado
+          - Validación previa de espacio, conflictos con sufijo incremental y reparación ante daños
 
           ---
-          **Instalación:** Descarga \`WinrarEditorSidd.apk\` e instálalo directamente encima de la versión anterior.
+          **Instalación:** Descargá \`WinrarEditorSidd.apk\` e instalalo sobre la versión anterior.
           EOF
+
+      - name: Clean Old Release Assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            for asset in $(gh release view latest --repo "${{ github.repository }}" --json assets --jq '.[].name // empty' 2>/dev/null || true); do
+              if [ "$asset" != "WinrarEditorSidd.apk" ]; then
+                gh release delete-asset latest "$asset" --repo "${{ github.repository }}" --yes || true
+              fi
+            done
+          fi
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
@@ -69,6 +78,4 @@ jobs:
           tag_name: latest
           name: "Winrar Editor Sidd v1.0.${{ github.run_number }}"
           body_path: RELEASE_NOTES.md
-          files: |
-            WinrarEditorSidd.apk
-            version.json
+          files: WinrarEditorSidd.apk
