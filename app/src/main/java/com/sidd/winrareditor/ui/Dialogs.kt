@@ -21,8 +21,9 @@ object Dialogs {
         context: Context,
         carpetaInicial: File,
         soloCarpetas: Boolean,
+        modo: ModoExplorador = ModoExplorador.COMPRIMIDOS,
         onConfirmar: (dirActual: File, seleccionados: List<File>) -> Unit
-    ) = ExplorerDialog.abrirExplorador(context, carpetaInicial, soloCarpetas, onConfirmar)
+    ) = ExplorerDialog.abrirExplorador(context, carpetaInicial, soloCarpetas, modo, onConfirmar)
 
     fun mostrarNuevaCarpeta(context: Context, dirActual: File, onCreada: (File) -> Unit) =
         ExplorerDialog.mostrarNuevaCarpeta(context, dirActual, onCreada)
