@@ -3,8 +3,10 @@ package com.sidd.winrareditor.utils
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import kotlinx.coroutines.runBlocking
 import net.sf.sevenzipjbinding.*
 import net.sf.sevenzipjbinding.impl.RandomAccessFileInStream
 import java.io.File
@@ -14,6 +16,7 @@ import java.io.RandomAccessFile
 data class ResultadoExtraccion(
     val archivos: List<File>,
     val requierePassword: Boolean = false,
+    val esDanado: Boolean = false,
     val error: String? = null
 )
 
@@ -37,6 +40,73 @@ object ArchiveExtractor {
         bytes >= 1024L * 1024L -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
         bytes >= 1024L -> "${bytes / 1024L} KB"
         else -> "$bytes B"
+    }
+
+    /** Nota 4: Filtra solo carpetas que siguen existiendo y son válidas. */
+    fun filtrarRutasExistentes(rutas: List<String>): List<String> {
+        return rutas.map { normalizarRuta(it) }.filter {
+            val f = File(it)
+            f.exists() && f.isDirectory
+        }.distinct()
+    }
+
+    /** Nota 3: Obtiene bytes libres en el almacenamiento de la ruta destino. */
+    fun obtenerEspacioLibre(carpetaDestino: File): Long {
+        return try {
+            var dir = carpetaDestino
+            while (!dir.exists() && dir.parentFile != null) {
+                dir = dir.parentFile!!
+            }
+            val stat = StatFs(dir.absolutePath)
+            stat.availableBytes
+        } catch (_: Exception) {
+            Long.MAX_VALUE
+        }
+    }
+
+    /** Nota 3: Calcula tamaño estimado descomprimido (si está cifrado, usa el tamaño del archivo). */
+    fun calcularTamanoDescomprimido(archivo: File): Long {
+        var raf: RandomAccessFile? = null
+        var inArchive: IInArchive? = null
+        return try {
+            raf = RandomAccessFile(archivo, "r")
+            inArchive = abrirArchivoConFormatos(RandomAccessFileInStream(raf), archivo, null)
+            var total = 0L
+            for (i in 0 until inArchive.numberOfItems) {
+                val isFolder = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
+                if (!isFolder) {
+                    val sz = (inArchive.getProperty(i, PropID.SIZE) as? Long) ?: 0L
+                    if (sz > 0) total += sz
+                }
+            }
+            if (total > 0L) total else archivo.length()
+        } catch (_: Exception) {
+            archivo.length()
+        } finally {
+            try { inArchive?.close() } catch (_: Exception) {}
+            try { raf?.close() } catch (_: Exception) {}
+        }
+    }
+
+    /** Nota 7: Detecta si un archivo comprimido requiere contraseña antes de empezar. */
+    fun requierePasswordArchivo(archivo: File): Boolean {
+        var raf: RandomAccessFile? = null
+        var inArchive: IInArchive? = null
+        return try {
+            raf = RandomAccessFile(archivo, "r")
+            inArchive = abrirArchivoConFormatos(RandomAccessFileInStream(raf), archivo, null)
+            for (i in 0 until inArchive.numberOfItems) {
+                val enc = (inArchive.getProperty(i, PropID.ENCRYPTED) as? Boolean) ?: false
+                if (enc) return true
+            }
+            false
+        } catch (e: Exception) {
+            val msg = e.message?.lowercase() ?: ""
+            msg.contains("password") || msg.contains("encrypted") || msg.contains("wrong")
+        } finally {
+            try { inArchive?.close() } catch (_: Exception) {}
+            try { raf?.close() } catch (_: Exception) {}
+        }
     }
 
     fun resolverRutaDesdeArchivoUri(context: Context, uri: Uri): String? = try {
@@ -87,7 +157,9 @@ object ArchiveExtractor {
         archivo: File,
         destDir: File,
         password: String?,
-        onProgress: (Int) -> Unit
+        permitirDanado: Boolean = false,
+        onProgress: (Int) -> Unit,
+        onArchivoExiste: (suspend (File) -> Boolean)? = null
     ): ResultadoExtraccion {
         val extraidos = mutableListOf<File>()
         var raf: RandomAccessFile? = null
@@ -113,15 +185,22 @@ object ArchiveExtractor {
             var writtenBytes = 0L
             var lastReportedPct = -1
             var falloPassword = false
+            var falloDanado = false
 
             for (i in 0 until totalItems) {
                 val isFolder = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
                 val path = (inArchive.getProperty(i, PropID.PATH) as? String) ?: "archivo_$i"
-                val outFile = File(destDir, path)
+                var outFile = File(destDir, path)
 
                 if (isFolder) {
                     outFile.mkdirs()
                 } else {
+                    if (outFile.exists() && onArchivoExiste != null) {
+                        val continuar = runBlocking { onArchivoExiste(outFile) }
+                        if (!continuar) continue
+                        outFile = FileTools.resolverNombreConSufijo(outFile)
+                    }
+
                     outFile.parentFile?.mkdirs()
                     val result = FileOutputStream(outFile).use { fos ->
                         val callback = ISequentialOutStream { data ->
@@ -141,42 +220,80 @@ object ArchiveExtractor {
                         }
                     }
 
-                    if (result != ExtractOperationResult.OK) {
-                        if (result == ExtractOperationResult.WRONG_PASSWORD ||
-                            result == ExtractOperationResult.DATAERROR
-                        ) {
+                    when {
+                        result == ExtractOperationResult.OK -> extraidos.add(outFile)
+                        result == ExtractOperationResult.WRONG_PASSWORD -> {
                             falloPassword = true
                             break
                         }
-                    } else {
-                        extraidos.add(outFile)
+                        result == ExtractOperationResult.DATAERROR && !permitirDanado -> {
+                            if (password.isNullOrEmpty() && archivo.extension.lowercase() in listOf("rar", "zip", "7z")) {
+                                falloPassword = true
+                            } else {
+                                falloDanado = true
+                            }
+                            break
+                        }
+                        result == ExtractOperationResult.DATAERROR && permitirDanado -> {
+                            if (outFile.exists() && outFile.length() > 0L) extraidos.add(outFile)
+                        }
+                        result == ExtractOperationResult.CRCERROR && permitirDanado -> {
+                            if (outFile.exists() && outFile.length() > 0L) extraidos.add(outFile)
+                        }
+                        result == ExtractOperationResult.CRCERROR ||
+                        result == ExtractOperationResult.UNEXPECTED_END -> {
+                            falloDanado = true
+                            break
+                        }
                     }
                 }
             }
 
-            if (falloPassword) {
-                ResultadoExtraccion(emptyList(), requierePassword = true, error = "Contraseña requerida o incorrecta")
-            } else {
-                onProgress(100)
-                ResultadoExtraccion(extraidos)
+            when {
+                falloPassword -> ResultadoExtraccion(emptyList(), requierePassword = true, error = "Contraseña incorrecta")
+                falloDanado -> ResultadoExtraccion(emptyList(), esDanado = true, error = "Archivo dañado o incompleto")
+                else -> {
+                    onProgress(100)
+                    ResultadoExtraccion(extraidos)
+                }
             }
         } catch (e: Exception) {
             val msg = e.message?.lowercase() ?: ""
-            val esRarOExe = archivo.extension.lowercase() in listOf("rar", "exe")
-            val esPass = msg.contains("password") ||
-                msg.contains("encrypted") ||
-                msg.contains("wrong") ||
-                msg.contains("open") ||
-                (password.isNullOrEmpty() && esRarOExe)
+            val esPass = msg.contains("password") || msg.contains("encrypted") || msg.contains("wrong")
+            val esDanado = !esPass && (msg.contains("crc") || msg.contains("corrupt") || msg.contains("unexpected") || msg.contains("headers"))
 
             ResultadoExtraccion(
                 archivos = emptyList(),
                 requierePassword = esPass,
-                error = if (esPass) "Contraseña requerida o formato SFX cifrado" else (e.message ?: "Error al extraer")
+                esDanado = esDanado,
+                error = when {
+                    esPass -> "Contraseña requerida o incorrecta"
+                    esDanado -> "Archivo dañado o incompleto"
+                    else -> e.message ?: "Error al extraer"
+                }
             )
         } finally {
             try { inArchive?.close() } catch (_: Exception) {}
             try { raf?.close() } catch (_: Exception) {}
         }
+    }
+
+    /**
+     * Nota 8: Intenta extraer ignorando errores de CRC/datos (modo reparación).
+     * Si no recupera ningún archivo válido, deja el archivo original intacto.
+     */
+    fun intentarRepararArchivo(
+        archivo: File,
+        destDir: File,
+        password: String?,
+        onProgress: (Int) -> Unit
+    ): ResultadoExtraccion {
+        return extraerConSevenZip(
+            archivo = archivo,
+            destDir = destDir,
+            password = password,
+            permitirDanado = true,
+            onProgress = onProgress
+        )
     }
 }
