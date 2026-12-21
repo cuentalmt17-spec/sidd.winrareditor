@@ -97,6 +97,31 @@ class MainActivity : AppCompatActivity() {
         }
         set(value) = prefs.edit().putString("ultima_carpeta", ArchiveExtractor.normalizarRuta(value)).apply()
 
+    private fun obtenerRutaTab(tab: Int): String {
+        val idx = tab.coerceIn(0, 2)
+        val clave = "ruta_tab_$idx"
+        val def = ultimaCarpetaNavegada
+        val guardada = ArchiveExtractor.normalizarRuta(prefs.getString(clave, def) ?: def)
+        val f = File(guardada)
+        return when {
+            f.exists() && f.isDirectory -> guardada
+            f.exists() && f.isFile -> guardada
+            else -> def
+        }
+    }
+
+    private fun guardarRutaTab(tab: Int, ruta: String) {
+        val idx = tab.coerceIn(0, 2)
+        val limpia = ArchiveExtractor.normalizarRuta(ruta)
+        prefs.edit().putString("ruta_tab_$idx", limpia).apply()
+        val f = File(limpia)
+        if (f.exists() && f.isDirectory) {
+            ultimaCarpetaNavegada = limpia
+        } else if (f.exists() && f.isFile) {
+            f.parent?.let { ultimaCarpetaNavegada = it }
+        }
+    }
+
     private var destinoPersonalizado: String
         get() {
             val guardada = ArchiveExtractor.normalizarRuta(prefs.getString("destino_personalizado", "/sdcard/Download") ?: "/sdcard/Download")
@@ -115,7 +140,7 @@ class MainActivity : AppCompatActivity() {
 
     private data class ItemArchivo(val file: File, val checkBox: CheckBox, var rowView: View? = null)
 
-    // Listas aisladas por pestaña: 0 = Extraer, 1 = Partir/Unir, 2 = MKV
+    // Listas completamente aisladas por pestaña: 0 = Extraer, 1 = Partir/Unir, 2 = MKV
     private val listasPorTab = arrayOf(
         mutableListOf<ItemArchivo>(),
         mutableListOf<ItemArchivo>(),
@@ -123,6 +148,20 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun listaActual(): MutableList<ItemArchivo> = listasPorTab[tabActual.coerceIn(0, 2)]
+
+    private fun modoDeTab(tab: Int): ModoExplorador = when (tab) {
+        1 -> ModoExplorador.PARTES
+        2 -> ModoExplorador.VIDEOS
+        else -> ModoExplorador.COMPRIMIDOS
+    }
+
+    private fun modoExploradorActual(): ModoExplorador = modoDeTab(tabActual)
+
+    private fun depurarListaPorTab(tab: Int) {
+        val idx = tab.coerceIn(0, 2)
+        val modo = modoDeTab(idx)
+        listasPorTab[idx].retainAll { ExplorerDialog.coincideConModo(it.file, modo) }
+    }
 
     private val pedirNotificaciones = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -133,12 +172,13 @@ class MainActivity : AppCompatActivity() {
     ) { uris ->
         if (uris.isNotEmpty()) {
             val tabDestino = tabActual
+            val modoDestinoTab = modoDeTab(tabDestino)
             var agregados = 0
             var primero: File? = null
             for (uri in uris) {
                 val ruta = ArchiveExtractor.resolverRutaDesdeArchivoUri(this, uri) ?: continue
                 val f = File(ruta)
-                if (tabDestino == 2 && !f.extension.equals("mkv", ignoreCase = true)) continue
+                if (!ExplorerDialog.coincideConModo(f, modoDestinoTab)) continue
                 if (listasPorTab[tabDestino].none { ArchiveExtractor.normalizarRuta(it.file.absolutePath) == ruta }) {
                     if (primero == null) primero = f
                     listasPorTab[tabDestino].add(ItemArchivo(f, crearCheckBoxItem(true)))
@@ -147,19 +187,15 @@ class MainActivity : AppCompatActivity() {
             }
             primero?.let {
                 val parent = ArchiveExtractor.normalizarRuta(it.parent ?: it.absolutePath)
-                etRuta.setText(ArchiveExtractor.normalizarRuta(it.absolutePath))
-                tvRutaActual.text = "▸ $parent"
-                ultimaCarpetaNavegada = parent
+                guardarRutaTab(tabDestino, ArchiveExtractor.normalizarRuta(it.absolutePath))
+                if (tabActual == tabDestino) {
+                    etRuta.setText(ArchiveExtractor.normalizarRuta(it.absolutePath))
+                    tvRutaActual.text = "▸ $parent"
+                }
             }
             renderizarListaTab(tabDestino)
             actualizarEstadoTab(tabDestino, "Listo", "Se agregaron $agregados archivo(s). Total en lista: ${listasPorTab[tabDestino].size}.")
         }
-    }
-
-    private fun modoExploradorActual(): ModoExplorador = when (tabActual) {
-        1 -> ModoExplorador.PARTES
-        2 -> ModoExplorador.VIDEOS
-        else -> ModoExplorador.COMPRIMIDOS
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -348,8 +384,9 @@ class MainActivity : AppCompatActivity() {
         })
         cardUbicacion.addView(filaTopUbic)
 
+        val rutaInicial = obtenerRutaTab(0)
         tvRutaActual = TextView(this).apply {
-            text = "▸ $ultimaCarpetaNavegada"
+            text = "▸ $rutaInicial"
             textSize = 11.5f
             setTextColor(UiTheme.accentBlue)
             setPadding(0, 6, 0, 10)
@@ -358,7 +395,7 @@ class MainActivity : AppCompatActivity() {
 
         etRuta = EditText(this).apply {
             hint = "Ruta de carpeta o archivo"
-            setText(ultimaCarpetaNavegada)
+            setText(rutaInicial)
             setTextColor(UiTheme.textPrimary)
             setHintTextColor(UiTheme.textSecondary)
             textSize = 12f
@@ -385,18 +422,21 @@ class MainActivity : AppCompatActivity() {
             setPadding(24, 0, 24, 0)
             UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_folder_minimal, sizeDp = 17, paddingDp = 8)
             setOnClickListener {
-                val modo = modoExploradorActual()
                 val tabDestino = tabActual
+                val modo = modoDeTab(tabDestino)
+                val baseDir = File(obtenerRutaTab(tabDestino)).let { if (it.isFile) it.parentFile ?: File(ultimaCarpetaNavegada) else it }
                 ExplorerDialog.abrirExplorador(
                     context = this@MainActivity,
-                    carpetaInicial = File(ultimaCarpetaNavegada),
+                    carpetaInicial = baseDir,
                     soloCarpetas = false,
                     modo = modo
                 ) { dir, sel ->
                     val rutaLimpia = ArchiveExtractor.normalizarRuta(dir.absolutePath)
-                    ultimaCarpetaNavegada = rutaLimpia
-                    etRuta.setText(rutaLimpia)
-                    tvRutaActual.text = "▸ $rutaLimpia"
+                    guardarRutaTab(tabDestino, rutaLimpia)
+                    if (tabActual == tabDestino) {
+                        etRuta.setText(rutaLimpia)
+                        tvRutaActual.text = "▸ $rutaLimpia"
+                    }
                     guardarRutaEnHistorial(rutaLimpia)
 
                     val aAgregar = sel.ifEmpty {
@@ -746,6 +786,7 @@ class MainActivity : AppCompatActivity() {
     private fun animarCambioTab(nuevoTab: Int) {
         if (isTabAnimating) return
         isTabAnimating = true
+        guardarRutaTab(tabActual, etRuta.text.toString().trim())
         tabActual = nuevoTab
 
         val outInterpolator = AccelerateDecelerateInterpolator()
@@ -760,6 +801,10 @@ class MainActivity : AppCompatActivity() {
             .setInterpolator(outInterpolator)
             .withLayer()
             .withEndAction {
+                val rutaTab = obtenerRutaTab(tabActual)
+                etRuta.setText(rutaTab)
+                tvRutaActual.text = "▸ $rutaTab"
+
                 layoutDestino.visibility = if (tabActual == 0) View.VISIBLE else View.GONE
                 etTamanoMB.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
                 cbBorrarPartes.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
@@ -834,6 +879,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun ejecutarAccionPrincipal() {
         val ruta = ArchiveExtractor.normalizarRuta(etRuta.text.toString().trim())
+        guardarRutaTab(tabActual, ruta)
         val file = File(ruta)
         val marcados = listaActual().filter { it.checkBox.isChecked }.map { it.file }
 
@@ -1009,12 +1055,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderizarListaTab(tab: Int) {
-        val lista = listasPorTab[tab.coerceIn(0, 2)]
+        val idx = tab.coerceIn(0, 2)
+        depurarListaPorTab(idx)
+        val lista = listasPorTab[idx]
         contenedorArchivos.removeAllViews()
 
         for (item in lista) {
             val archivo = item.file
             val cb = item.checkBox
+            (cb.parent as? ViewGroup)?.removeView(cb)
             val fila = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
