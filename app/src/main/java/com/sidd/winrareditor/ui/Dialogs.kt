@@ -12,6 +12,7 @@ import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import com.sidd.winrareditor.R
 import com.sidd.winrareditor.utils.ArchiveExtractor
+import com.sidd.winrareditor.utils.FileTools
 import com.sidd.winrareditor.utils.PasswordStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
