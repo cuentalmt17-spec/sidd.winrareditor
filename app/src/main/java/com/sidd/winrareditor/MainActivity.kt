@@ -179,7 +179,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val ivAppIcon = ImageView(this).apply {
-            setImageResource(R.mipmap.ic_launcher)
+            setImageDrawable(applicationInfo.loadIcon(packageManager))
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = UiTheme.crearCardOpaca(24f, "#FF0B1C24", "#4D38BDF8")
             clipToOutline = true
