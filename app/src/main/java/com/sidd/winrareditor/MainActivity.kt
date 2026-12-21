@@ -1,5 +1,6 @@
 package com.sidd.winrareditor
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -29,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.sf.sevenzipjbinding.*
 import net.sf.sevenzipjbinding.impl.RandomAccessFileInStream
+import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
@@ -49,9 +51,33 @@ class MainActivity : AppCompatActivity() {
     private lateinit var barraProgresoExtraccion: ProgressBar
     private lateinit var tvProgresoExtraccion: TextView
     private lateinit var layoutProgresoExtraccion: LinearLayout
-    private var tabActual = 0
+    private lateinit var layoutDestino: LinearLayout
+    private lateinit var rgDestino: RadioGroup
+    private lateinit var tvDestinoPersonalizado: TextView
+    private lateinit var btnElegirDestino: Button
+    private lateinit var btnHistorialDestino: Button
 
-    // Archivo + CheckBox + Vista de fila para poder eliminarlo de la lista al extraer
+    private var tabActual = 0
+    private val extsComprimidos = setOf("rar", "zip", "7z", "tar", "gz", "bz2", "xz", "cab", "iso", "001", "exe")
+
+    // Preferencias para recordar rutas y carpetas guardadas
+    private val prefs by lazy { getSharedPreferences("sidd_winrar_prefs", Context.MODE_PRIVATE) }
+    private var ultimaCarpetaNavegada: String
+        get() = prefs.getString("ultima_carpeta", "/sdcard/Download") ?: "/sdcard/Download"
+        set(value) = prefs.edit().putString("ultima_carpeta", value).apply()
+
+    private var destinoPersonalizado: String
+        get() = prefs.getString("destino_personalizado", "/sdcard/Download") ?: "/sdcard/Download"
+        set(value) {
+            prefs.edit().putString("destino_personalizado", value).apply()
+            guardarRutaEnHistorial(value)
+        }
+
+    // 0 = Propia carpeta, 1 = Misma carpeta, 2 = Destino personalizado
+    private var modoDestino: Int
+        get() = prefs.getInt("modo_destino", 0)
+        set(value) = prefs.edit().putInt("modo_destino", value).apply()
+
     private data class ItemArchivo(val file: File, val checkBox: CheckBox, val rowView: View)
     private val archivosSeleccionados = mutableListOf<ItemArchivo>()
     private var passwordGlobal: String? = null
@@ -65,29 +91,25 @@ class MainActivity : AppCompatActivity() {
     private val colorTextPrimary = Color.parseColor("#F1F5F9")
     private val colorTextSecondary = Color.parseColor("#94A3B8")
 
-    private val pickFolder = registerForActivityResult(
+    private val pickDestinoSistema = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         uri?.let {
             val ruta = resolverRutaDesdeUri(it)
             if (ruta != null) {
-                etRuta.setText(ruta)
-                tvRutaActual.text = ruta
-                cargarListaArchivosEnCarpeta(File(ruta))
-                tvLog.text = "Carpeta cargada:\n$ruta"
-            } else {
-                tvLog.text = "No se pudo leer la ruta. Escríbela manualmente."
+                destinoPersonalizado = ruta
+                tvDestinoPersonalizado.text = "Destino: $ruta"
+                tvLog.text = "Carpeta de destino guardada:\n$ruta"
             }
         }
     }
 
-    private val pickFiles = registerForActivityResult(
+    private val pickFilesSistema = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
             var agregados = 0
             var primero: File? = null
-
             for (uri in uris) {
                 val ruta = resolverRutaDesdeArchivoUri(uri)
                 if (ruta != null) {
@@ -99,10 +121,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-
             primero?.let {
                 etRuta.setText(it.absolutePath)
                 tvRutaActual.text = it.parent ?: it.absolutePath
+                it.parent?.let { p -> ultimaCarpetaNavegada = p }
             }
             scrollArchivos.visibility = if (archivosSeleccionados.isNotEmpty()) View.VISIBLE else View.GONE
             tvLog.text = "Se agregaron $agregados archivo(s). Total en lista: ${archivosSeleccionados.size}."
@@ -119,14 +141,14 @@ class MainActivity : AppCompatActivity() {
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(Color.parseColor("#0A111D"), colorBgDark, Color.parseColor("#04070B"))
             )
-            setPadding(44, 60, 44, 38)
+            setPadding(42, 54, 42, 32)
         }
 
         // Encabezado
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 30)
+            setPadding(0, 0, 0, 24)
         }
 
         val header = LinearLayout(this).apply {
@@ -154,7 +176,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(colorAccentTeal)
             background = crearFondoGlass(22f, Color.parseColor("#4D2DD4BF"))
-            setPadding(30, 10, 30, 10)
+            setPadding(28, 10, 28, 10)
             setOnClickListener {
                 tvLog.text = "Buscando actualización..."
                 lifecycleScope.launch {
@@ -183,19 +205,19 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 24 }
+            ).apply { bottomMargin = 20 }
         }
         root.addView(tabs)
 
-        // Tarjeta de ubicación y archivos
+        // Tarjeta de ubicación y explorador propio
         val cardUbicacion = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = crearFondoGlass(32f)
-            setPadding(28, 24, 28, 24)
+            setPadding(26, 22, 26, 22)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 18 }
+            ).apply { bottomMargin = 16 }
         }
 
         val filaTopUbic = LinearLayout(this).apply {
@@ -223,25 +245,25 @@ class MainActivity : AppCompatActivity() {
         cardUbicacion.addView(filaTopUbic)
 
         tvRutaActual = TextView(this).apply {
-            text = "/sdcard/Download"
-            textSize = 12f
+            text = ultimaCarpetaNavegada
+            textSize = 11.5f
             setTextColor(colorAccentBlue)
-            setPadding(0, 4, 0, 12)
+            setPadding(0, 4, 0, 10)
         }
         cardUbicacion.addView(tvRutaActual)
 
         etRuta = EditText(this).apply {
             hint = "Ruta de carpeta o archivo"
-            setText("/sdcard/Download")
+            setText(ultimaCarpetaNavegada)
             setTextColor(colorTextPrimary)
             setHintTextColor(colorTextSecondary)
-            textSize = 12.5f
-            background = crearFondoInput(20f)
-            setPadding(22, 16, 22, 16)
+            textSize = 12f
+            background = crearFondoInput(18f)
+            setPadding(20, 14, 20, 14)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 14 }
+            ).apply { bottomMargin = 12 }
         }
         cardUbicacion.addView(etRuta)
 
@@ -250,28 +272,30 @@ class MainActivity : AppCompatActivity() {
             weightSum = 2f
         }
 
-        val btnCarpeta = Button(this).apply {
-            text = "Elegir carpeta"
+        val btnExplorarPropio = Button(this).apply {
+            text = "Explorar (filtro)"
             isAllCaps = false
-            textSize = 13f
+            textSize = 12.5f
             setTextColor(colorTextPrimary)
-            background = crearFondoGlass(22f, Color.parseColor("#4038BDF8"))
-            layoutParams = LinearLayout.LayoutParams(0, 106, 1f).apply { marginEnd = 10 }
-            setOnClickListener { pickFolder.launch(null) }
+            background = crearFondoGlass(20f, Color.parseColor("#4D38BDF8"))
+            layoutParams = LinearLayout.LayoutParams(0, 100, 1f).apply { marginEnd = 8 }
+            setOnClickListener {
+                abrirExploradorPropio(File(ultimaCarpetaNavegada), soloCarpetas = false)
+            }
         }
 
-        val btnArchivos = Button(this).apply {
-            text = "Elegir archivos"
+        val btnSistema = Button(this).apply {
+            text = "Selector Android"
             isAllCaps = false
-            textSize = 13f
+            textSize = 12.5f
             setTextColor(colorTextPrimary)
-            background = crearFondoGlass(22f, Color.parseColor("#402DD4BF"))
-            layoutParams = LinearLayout.LayoutParams(0, 106, 1f).apply { marginStart = 10 }
-            setOnClickListener { pickFiles.launch(arrayOf("*/*")) }
+            background = crearFondoGlass(20f, Color.parseColor("#402DD4BF"))
+            layoutParams = LinearLayout.LayoutParams(0, 100, 1f).apply { marginStart = 8 }
+            setOnClickListener { pickFilesSistema.launch(arrayOf("*/*")) }
         }
 
-        filaBotones.addView(btnCarpeta)
-        filaBotones.addView(btnArchivos)
+        filaBotones.addView(btnExplorarPropio)
+        filaBotones.addView(btnSistema)
         cardUbicacion.addView(filaBotones)
 
         contenedorArchivos = LinearLayout(this).apply {
@@ -280,37 +304,161 @@ class MainActivity : AppCompatActivity() {
         scrollArchivos = ScrollView(this).apply {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 250
-            ).apply { topMargin = 14 }
+                LinearLayout.LayoutParams.MATCH_PARENT, 210
+            ).apply { topMargin = 12 }
             addView(contenedorArchivos)
         }
         cardUbicacion.addView(scrollArchivos)
-
         root.addView(cardUbicacion)
+
+        // Tarjeta de opciones de destino al extraer
+        layoutDestino = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = crearFondoGlass(26f)
+            setPadding(24, 16, 24, 16)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 14 }
+        }
+
+        layoutDestino.addView(TextView(this).apply {
+            text = "DÓNDE GUARDAR EXTRAÍDOS"
+            textSize = 9.5f
+            setTextColor(colorTextSecondary)
+            letterSpacing = 0.14f
+            setPadding(0, 0, 0, 6)
+        })
+
+        rgDestino = RadioGroup(this).apply {
+            orientation = RadioGroup.HORIZONTAL
+        }
+
+        val rbPropia = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Propia carpeta"
+            textSize = 11f
+            setTextColor(colorTextPrimary)
+            buttonTintList = ColorStateList.valueOf(colorAccentBlue)
+            layoutParams = RadioGroup.LayoutParams(0, RadioGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val rbMisma = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Misma carpeta"
+            textSize = 11f
+            setTextColor(colorTextPrimary)
+            buttonTintList = ColorStateList.valueOf(colorAccentBlue)
+            layoutParams = RadioGroup.LayoutParams(0, RadioGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val rbElegir = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Elegir ruta"
+            textSize = 11f
+            setTextColor(colorTextPrimary)
+            buttonTintList = ColorStateList.valueOf(colorAccentBlue)
+            layoutParams = RadioGroup.LayoutParams(0, RadioGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        rgDestino.addView(rbPropia)
+        rgDestino.addView(rbMisma)
+        rgDestino.addView(rbElegir)
+        layoutDestino.addView(rgDestino)
+
+        val filaDestinoExtra = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = if (modoDestino == 2) View.VISIBLE else View.GONE
+            setPadding(0, 8, 0, 0)
+        }
+
+        tvDestinoPersonalizado = TextView(this).apply {
+            text = "Destino: $destinoPersonalizado"
+            textSize = 11f
+            setTextColor(colorAccentTeal)
+            setSingleLine(true)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        btnElegirDestino = Button(this).apply {
+            text = "Cambiar"
+            isAllCaps = false
+            textSize = 11f
+            setTextColor(colorTextPrimary)
+            background = crearFondoGlass(16f, Color.parseColor("#4D38BDF8"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 76).apply {
+                marginStart = 8
+            }
+            setPadding(20, 0, 20, 0)
+            setOnClickListener {
+                abrirExploradorPropio(File(destinoPersonalizado), soloCarpetas = true)
+            }
+        }
+
+        btnHistorialDestino = Button(this).apply {
+            text = "Guardadas"
+            isAllCaps = false
+            textSize = 11f
+            setTextColor(colorAccentTeal)
+            background = crearFondoGlass(16f, Color.parseColor("#402DD4BF"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 76).apply {
+                marginStart = 6
+            }
+            setPadding(18, 0, 18, 0)
+            setOnClickListener { mostrarHistorialDestinos() }
+        }
+
+        filaDestinoExtra.addView(tvDestinoPersonalizado)
+        filaDestinoExtra.addView(btnElegirDestino)
+        filaDestinoExtra.addView(btnHistorialDestino)
+        layoutDestino.addView(filaDestinoExtra)
+
+        when (modoDestino) {
+            1 -> rgDestino.check(rbMisma.id)
+            2 -> rgDestino.check(rbElegir.id)
+            else -> rgDestino.check(rbPropia.id)
+        }
+
+        rgDestino.setOnCheckedChangeListener { _, checkedId ->
+            when (checkedId) {
+                rbPropia.id -> {
+                    modoDestino = 0
+                    filaDestinoExtra.visibility = View.GONE
+                }
+                rbMisma.id -> {
+                    modoDestino = 1
+                    filaDestinoExtra.visibility = View.GONE
+                }
+                rbElegir.id -> {
+                    modoDestino = 2
+                    filaDestinoExtra.visibility = View.VISIBLE
+                }
+            }
+        }
+
+        root.addView(layoutDestino)
 
         // Campo Nombre base (opcional)
         etNombreBase = EditText(this).apply {
             hint = "Renombrar (opcional, ej. Goku black)"
             setTextColor(colorTextPrimary)
             setHintTextColor(colorTextSecondary)
-            textSize = 13.5f
-            background = crearFondoGlass(24f)
-            setPadding(28, 20, 28, 20)
+            textSize = 13f
+            background = crearFondoGlass(22f)
+            setPadding(24, 18, 24, 18)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 10 }
+            ).apply { bottomMargin = 8 }
         }
         root.addView(etNombreBase)
 
-        // Casilla opcional para eliminar el archivo comprimido al extraer
         cbEliminarAlExtraer = CheckBox(this).apply {
             text = "Eliminar archivo comprimido al extraer"
             isChecked = false
-            textSize = 12.5f
+            textSize = 12f
             setTextColor(colorTextSecondary)
             buttonTintList = ColorStateList.valueOf(colorAccentBlue)
-            setPadding(8, 0, 0, 12)
+            setPadding(6, 0, 0, 10)
         }
         root.addView(cbEliminarAlExtraer)
 
@@ -319,14 +467,14 @@ class MainActivity : AppCompatActivity() {
             setText("1024")
             setTextColor(colorTextPrimary)
             setHintTextColor(colorTextSecondary)
-            textSize = 13.5f
-            background = crearFondoGlass(24f)
-            setPadding(28, 20, 28, 20)
+            textSize = 13f
+            background = crearFondoGlass(22f)
+            setPadding(24, 18, 24, 18)
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 12 }
+            ).apply { bottomMargin = 10 }
         }
         root.addView(etTamanoMB)
 
@@ -336,7 +484,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(colorTextPrimary)
             visibility = View.GONE
             buttonTintList = ColorStateList.valueOf(colorAccentBlue)
-            setPadding(8, 0, 0, 12)
+            setPadding(6, 0, 0, 10)
         }
         root.addView(cbBorrarPartes)
 
@@ -347,10 +495,10 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.12f
             setTextColor(colorTextPrimary)
-            background = crearBotonPrincipal(26f)
+            background = crearBotonPrincipal(24f)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 122
-            ).apply { bottomMargin = 14 }
+                LinearLayout.LayoutParams.MATCH_PARENT, 114
+            ).apply { bottomMargin = 12 }
         }
         root.addView(btnAccion)
 
@@ -358,31 +506,31 @@ class MainActivity : AppCompatActivity() {
             text = "Unir partes (.part.00 / .001)"
             isAllCaps = false
             setTextColor(colorAccentBlue)
-            background = crearFondoGlass(24f, Color.parseColor("#4D38BDF8"))
+            background = crearFondoGlass(22f, Color.parseColor("#4D38BDF8"))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 110
-            ).apply { bottomMargin = 14 }
+                LinearLayout.LayoutParams.MATCH_PARENT, 102
+            ).apply { bottomMargin = 12 }
         }
         root.addView(btnUnir)
 
-        // Barra de progreso minimalista para extracción 1 por 1
+        // Barra de progreso real
         layoutProgresoExtraccion = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            background = crearFondoGlass(22f, Color.parseColor("#4038BDF8"))
-            setPadding(24, 16, 24, 16)
+            background = crearFondoGlass(20f, Color.parseColor("#4038BDF8"))
+            setPadding(22, 14, 22, 14)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 14 }
+            ).apply { bottomMargin = 12 }
         }
         tvProgresoExtraccion = TextView(this).apply {
             text = "Extrayendo... 0%"
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
             setTextColor(colorAccentTeal)
-            setPadding(0, 0, 0, 10)
+            setPadding(0, 0, 0, 8)
         }
         barraProgresoExtraccion = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -402,14 +550,14 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             )
-            background = crearFondoGlass(28f)
+            background = crearFondoGlass(26f)
         }
         tvLog = TextView(this).apply {
-            text = "Listo. Soporta RAR5, RAR4, SFX, ZIP, 7Z, TAR y GZ."
+            text = "Listo. Usa 'Explorar (filtro)' para ver solo archivos comprimidos."
             setTextColor(colorTextSecondary)
-            textSize = 12f
+            textSize = 11.5f
             typeface = Typeface.MONOSPACE
-            setPadding(28, 24, 28, 24)
+            setPadding(24, 20, 24, 20)
         }
         scrollLog.addView(tvLog)
         root.addView(scrollLog)
@@ -419,6 +567,7 @@ class MainActivity : AppCompatActivity() {
                 tabActual = tab.position
                 when (tabActual) {
                     0 -> {
+                        layoutDestino.visibility = View.VISIBLE
                         etNombreBase.visibility = View.VISIBLE
                         cbEliminarAlExtraer.visibility = View.VISIBLE
                         etTamanoMB.visibility = View.GONE
@@ -427,6 +576,7 @@ class MainActivity : AppCompatActivity() {
                         btnAccion.text = "EXTRAER"
                     }
                     1 -> {
+                        layoutDestino.visibility = View.GONE
                         etNombreBase.visibility = View.GONE
                         cbEliminarAlExtraer.visibility = View.GONE
                         etTamanoMB.visibility = View.VISIBLE
@@ -435,6 +585,7 @@ class MainActivity : AppCompatActivity() {
                         btnAccion.text = "PARTIR ARCHIVO"
                     }
                     2 -> {
+                        layoutDestino.visibility = View.GONE
                         etNombreBase.visibility = View.VISIBLE
                         cbEliminarAlExtraer.visibility = View.GONE
                         etTamanoMB.visibility = View.GONE
@@ -459,12 +610,18 @@ class MainActivity : AppCompatActivity() {
                     val eliminarOriginal = cbEliminarAlExtraer.isChecked
                     val objetivo = when {
                         marcados.isNotEmpty() -> marcados
-                        file.exists() && file.isDirectory -> file.listFiles()?.filter { it.isFile } ?: emptyList()
+                        file.exists() && file.isDirectory ->
+                            file.listFiles()?.filter { it.isFile && it.extension.lowercase() in extsComprimidos } ?: emptyList()
                         file.exists() && file.isFile -> listOf(file)
                         else -> {
                             tvLog.text = "No existe la ruta: $ruta"
                             return@setOnClickListener
                         }
+                    }
+
+                    if (objetivo.isEmpty()) {
+                        tvLog.text = "No hay archivos comprimidos para extraer en esa ubicación."
+                        return@setOnClickListener
                     }
 
                     passwordGlobal = null
@@ -479,93 +636,84 @@ class MainActivity : AppCompatActivity() {
                         var renombrados = 0
                         var eliminados = 0
                         var cancelado = false
-                        val extsSoportadas = setOf("rar", "zip", "7z", "tar", "gz", "bz2", "xz", "cab", "iso", "001", "exe")
                         val totalArchivos = objetivo.size.coerceAtLeast(1)
 
                         for ((idx, f) in objetivo.withIndex()) {
                             if (cancelado) break
                             val numeroActual = idx + 1
 
-                            withContext(Dispatchers.Main) {
-                                val pctBase = (idx * 100) / totalArchivos
-                                barraProgresoExtraccion.progress = pctBase
-                                tvProgresoExtraccion.text = "Extrayendo $numeroActual/$totalArchivos · $pctBase% (${f.name})"
+                            // Calcular carpeta destino según la opción elegida
+                            val carpetaDestino = when (modoDestino) {
+                                1 -> f.parentFile ?: File(destinoPersonalizado)
+                                2 -> File(destinoPersonalizado)
+                                else -> File(f.parentFile, f.nameWithoutExtension)
+                            }
+                            guardarRutaEnHistorial(carpetaDestino.absolutePath)
+
+                            var passAUsar: String? = passwordGlobal
+
+                            val onItemProgress: (Int) -> Unit = { itemPct ->
+                                val globalPct = (((idx * 100) + itemPct) / totalArchivos).coerceIn(0, 100)
+                                runOnUiThread {
+                                    barraProgresoExtraccion.progress = globalPct
+                                    tvProgresoExtraccion.text =
+                                        "Extrayendo $numeroActual/$totalArchivos · $globalPct% (${f.name})"
+                                }
                             }
 
-                            if (f.extension.lowercase() in extsSoportadas) {
-                                val carpetaDestino = File(f.parentFile, f.nameWithoutExtension)
-                                var passAUsar: String? = passwordGlobal
+                            var resultado = extraerConSevenZip(f, carpetaDestino, passAUsar, onItemProgress)
 
-                                val onItemProgress: (Int) -> Unit = { itemPct ->
-                                    val globalPct = (((idx * 100) + itemPct) / totalArchivos).coerceIn(0, 100)
-                                    runOnUiThread {
-                                        barraProgresoExtraccion.progress = globalPct
-                                        tvProgresoExtraccion.text = "Extrayendo $numeroActual/$totalArchivos · $globalPct% (${f.name})"
+                            if (resultado.requierePassword) {
+                                var intentos = 0
+                                while (resultado.requierePassword && intentos < 3) {
+                                    val respuesta = pedirPasswordDialog(f.name)
+                                    if (respuesta == RespuestaPassword.Cancelar) {
+                                        cancelado = true
+                                        sb.append("\n[!] Extracción cancelada por el usuario.\n")
+                                        break
+                                    } else if (respuesta == RespuestaPassword.Omitir) {
+                                        sb.append("[-] Omitido: ${f.name}\n")
+                                        break
+                                    } else if (respuesta is RespuestaPassword.Extraer) {
+                                        passAUsar = respuesta.password
+                                        if (respuesta.aplicarATodos) {
+                                            passwordGlobal = passAUsar
+                                        }
+                                        resultado = extraerConSevenZip(f, carpetaDestino, passAUsar, onItemProgress)
+                                        intentos++
                                     }
                                 }
+                            }
 
-                                var resultado = extraerConSevenZip(f, carpetaDestino, passAUsar, onItemProgress)
+                            if (cancelado) break
 
-                                if (resultado.requierePassword) {
-                                    var intentos = 0
-                                    while (resultado.requierePassword && intentos < 3) {
-                                        val respuesta = pedirPasswordDialog(f.name)
-                                        if (respuesta == RespuestaPassword.Cancelar) {
-                                            cancelado = true
-                                            sb.append("\n[!] Extracción cancelada por el usuario.\n")
-                                            break
-                                        } else if (respuesta == RespuestaPassword.Omitir) {
-                                            sb.append("[-] Omitido: ${f.name}\n")
-                                            break
-                                        } else if (respuesta is RespuestaPassword.Extraer) {
-                                            passAUsar = respuesta.password
-                                            if (respuesta.aplicarATodos) {
-                                                passwordGlobal = passAUsar
-                                            }
-                                            resultado = extraerConSevenZip(f, carpetaDestino, passAUsar, onItemProgress)
-                                            intentos++
+                            if (resultado.archivos.isNotEmpty()) {
+                                extraidos += resultado.archivos.size
+                                sb.append("[✓] Extraído: ${f.name} (${resultado.archivos.size} archivo(s))\n")
+                                sb.append("    -> ${carpetaDestino.absolutePath}\n")
+
+                                if (base.isNotEmpty()) {
+                                    for (ex in resultado.archivos) {
+                                        val res = FileTools.renombrarExtraido(ex, base)
+                                        if (res.name != ex.name) {
+                                            renombrados++
+                                            sb.append("    [R] ${ex.name} -> ${res.name}\n")
                                         }
                                     }
                                 }
 
-                                if (cancelado) break
-
-                                if (resultado.archivos.isNotEmpty()) {
-                                    extraidos += resultado.archivos.size
-                                    sb.append("[✓] Extraído: ${f.name} (${resultado.archivos.size} archivo(s))\n")
-                                    sb.append("    -> ${carpetaDestino.absolutePath}\n")
-
-                                    if (base.isNotEmpty()) {
-                                        for (ex in resultado.archivos) {
-                                            val res = FileTools.renombrarExtraido(ex, base)
-                                            if (res.name != ex.name) {
-                                                renombrados++
-                                                sb.append("    [R] ${ex.name} -> ${res.name}\n")
-                                            }
-                                        }
+                                if (eliminarOriginal && f.exists()) {
+                                    if (f.delete()) {
+                                        eliminados++
+                                        sb.append("    [x] Original eliminado: ${f.name}\n")
                                     }
-
-                                    // Eliminar el archivo comprimido si la casilla opcional está marcada
-                                    if (eliminarOriginal && f.exists()) {
-                                        if (f.delete()) {
-                                            eliminados++
-                                            sb.append("    [x] Original eliminado: ${f.name}\n")
-                                        }
-                                    }
-
-                                    // Quitar de la lista visual para que no quede seleccionado otra vez
-                                    withContext(Dispatchers.Main) {
-                                        quitarItemDeLista(f)
-                                    }
-                                } else if (!resultado.requierePassword) {
-                                    sb.append("[!] ${f.name}: ${resultado.error ?: "No se pudo extraer"}\n")
                                 }
-                            } else if (base.isNotEmpty()) {
-                                val res = FileTools.renombrarExtraido(f, base)
-                                if (res.name != f.name) {
-                                    renombrados++
-                                    sb.append("[R] ${f.name} -> ${res.name}\n")
+
+                                withContext(Dispatchers.Main) {
+                                    quitarItemDeLista(f)
                                 }
+                            } else if (!resultado.requierePassword) {
+                                sb.append("[!] ${f.name}: ${resultado.error ?: "No se pudo extraer"}\n")
                             }
                         }
 
@@ -577,12 +725,8 @@ class MainActivity : AppCompatActivity() {
                                 tvProgresoExtraccion.text = "Cancelado"
                             }
 
-                            if (sb.isEmpty()) {
-                                sb.append("No se encontraron archivos comprimidos soportados.")
-                            } else {
-                                val extraMsg = if (eliminados > 0) ", $eliminados eliminado(s)" else ""
-                                sb.append("\nResumen: $extraidos extraído(s), $renombrados renombrado(s)$extraMsg.")
-                            }
+                            val extraMsg = if (eliminados > 0) ", $eliminados eliminado(s)" else ""
+                            sb.append("\nResumen: $extraidos extraído(s), $renombrados renombrado(s)$extraMsg.")
                             tvLog.text = sb.toString()
                         }
                     }
@@ -650,6 +794,293 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+    // Explorador propio filtrado (solo carpetas y archivos comprimidos)
+    private fun abrirExploradorPropio(carpetaInicial: File, soloCarpetas: Boolean) {
+        var dirActual = if (carpetaInicial.exists() && carpetaInicial.isDirectory) carpetaInicial else File("/sdcard")
+        val marcadosEnExplorador = mutableSetOf<File>()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 34f
+                setColor(Color.parseColor("#EC0B1220"))
+                setStroke(2, Color.parseColor("#4D38BDF8"))
+            }
+            setPadding(36, 32, 36, 28)
+        }
+
+        val tvTitulo = TextView(this).apply {
+            text = if (soloCarpetas) "Elegir carpeta de destino" else "Explorador (solo comprimidos)"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(colorTextPrimary)
+        }
+
+        val tvRutaExp = TextView(this).apply {
+            text = dirActual.absolutePath
+            textSize = 11.5f
+            setTextColor(colorAccentBlue)
+            setPadding(0, 6, 0, 14)
+        }
+
+        val filaNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, 12)
+        }
+
+        val btnSubir = Button(this).apply {
+            text = "Subir"
+            isAllCaps = false
+            textSize = 11.5f
+            setTextColor(colorTextPrimary)
+            background = crearFondoGlass(16f, Color.parseColor("#4094A3B8"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 76).apply {
+                marginEnd = 10
+            }
+            setPadding(24, 0, 24, 0)
+        }
+
+        val btnNuevaCarpeta = Button(this).apply {
+            text = "Nueva carpeta"
+            isAllCaps = false
+            textSize = 11.5f
+            setTextColor(colorAccentTeal)
+            background = crearFondoGlass(16f, Color.parseColor("#402DD4BF"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 76)
+            setPadding(24, 0, 24, 0)
+            visibility = if (soloCarpetas) View.VISIBLE else View.GONE
+        }
+
+        filaNav.addView(btnSubir)
+        filaNav.addView(btnNuevaCarpeta)
+
+        val listaContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val scrollExp = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 620
+            ).apply { bottomMargin = 16 }
+            addView(listaContainer)
+        }
+
+        fun renderizarDir() {
+            tvRutaExp.text = dirActual.absolutePath
+            listaContainer.removeAllViews()
+
+            val elementos = dirActual.listFiles() ?: emptyArray()
+            val carpetas = elementos.filter { it.isDirectory && !it.name.startsWith(".") }.sortedBy { it.name.lowercase() }
+            val archivos = if (soloCarpetas) emptyList() else {
+                elementos.filter { it.isFile && it.extension.lowercase() in extsComprimidos }
+                    .sortedBy { it.name.lowercase() }
+            }
+
+            for (c in carpetas) {
+                val item = TextView(this).apply {
+                    text = "[DIR]  ${c.name}"
+                    textSize = 13f
+                    setTextColor(colorAccentBlue)
+                    background = crearFondoInput(16f)
+                    setPadding(22, 18, 22, 18)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = 8 }
+                    setOnClickListener {
+                        dirActual = c
+                        renderizarDir()
+                    }
+                }
+                listaContainer.addView(item)
+            }
+
+            for (a in archivos) {
+                val fila = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = crearFondoInput(16f)
+                    setPadding(16, 10, 16, 10)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = 8 }
+                }
+                val cb = CheckBox(this).apply {
+                    isChecked = marcadosEnExplorador.contains(a)
+                    buttonTintList = ColorStateList.valueOf(colorAccentTeal)
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) marcadosEnExplorador.add(a) else marcadosEnExplorador.remove(a)
+                    }
+                }
+                val tv = TextView(this).apply {
+                    text = a.name
+                    textSize = 12.5f
+                    setTextColor(colorTextPrimary)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener { cb.isChecked = !cb.isChecked }
+                }
+                fila.addView(cb)
+                fila.addView(tv)
+                listaContainer.addView(fila)
+            }
+
+            if (carpetas.isEmpty() && archivos.isEmpty()) {
+                listaContainer.addView(TextView(this).apply {
+                    text = if (soloCarpetas) "Sin subcarpetas aquí." else "Sin archivos comprimidos en esta carpeta."
+                    textSize = 12f
+                    setTextColor(colorTextSecondary)
+                    setPadding(12, 24, 12, 24)
+                })
+            }
+        }
+
+        btnSubir.setOnClickListener {
+            val parent = dirActual.parentFile
+            if (parent != null && parent.canRead()) {
+                dirActual = parent
+                renderizarDir()
+            }
+        }
+
+        btnNuevaCarpeta.setOnClickListener {
+            val etNom = EditText(this).apply {
+                hint = "Nombre de carpeta"
+                setTextColor(colorTextPrimary)
+                setHintTextColor(colorTextSecondary)
+                setPadding(24, 18, 24, 18)
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Nueva carpeta")
+                .setView(etNom)
+                .setPositiveButton("Crear") { _, _ ->
+                    val nombre = etNom.text.toString().trim()
+                    if (nombre.isNotEmpty()) {
+                        val nueva = File(dirActual, nombre)
+                        if (nueva.mkdirs() || nueva.exists()) {
+                            dirActual = nueva
+                            renderizarDir()
+                        }
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(card)
+            .create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val filaPie = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+
+        val btnCerrar = Button(this).apply {
+            text = "Cerrar"
+            isAllCaps = false
+            textSize = 12.5f
+            setTextColor(colorTextSecondary)
+            background = crearFondoGlass(18f, Color.parseColor("#3394A3B8"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 92).apply {
+                marginEnd = 10
+            }
+            setPadding(26, 0, 26, 0)
+            setOnClickListener { dialog.dismiss() }
+        }
+
+        val btnConfirmar = Button(this).apply {
+            text = if (soloCarpetas) "Usar esta carpeta" else "Agregar seleccionados"
+            isAllCaps = false
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(colorTextPrimary)
+            background = crearBotonPrincipal(18f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 92)
+            setPadding(28, 0, 28, 0)
+            setOnClickListener {
+                if (soloCarpetas) {
+                    destinoPersonalizado = dirActual.absolutePath
+                    tvDestinoPersonalizado.text = "Destino: ${dirActual.absolutePath}"
+                    tvLog.text = "Destino guardado:\n${dirActual.absolutePath}"
+                } else {
+                    ultimaCarpetaNavegada = dirActual.absolutePath
+                    etRuta.setText(dirActual.absolutePath)
+                    tvRutaActual.text = dirActual.absolutePath
+                    guardarRutaEnHistorial(dirActual.absolutePath)
+
+                    val aAgregar = if (marcadosEnExplorador.isNotEmpty()) {
+                        marcadosEnExplorador.toList()
+                    } else {
+                        dirActual.listFiles()?.filter { it.isFile && it.extension.lowercase() in extsComprimidos } ?: emptyList()
+                    }
+
+                    var nuevos = 0
+                    for (f in aAgregar) {
+                        if (archivosSeleccionados.none { it.file.absolutePath == f.absolutePath }) {
+                            agregarItemArchivoUI(f)
+                            nuevos++
+                        }
+                    }
+                    scrollArchivos.visibility = if (archivosSeleccionados.isNotEmpty()) View.VISIBLE else View.GONE
+                    tvLog.text = "Agregados $nuevos archivo(s) desde:\n${dirActual.absolutePath}"
+                }
+                dialog.dismiss()
+            }
+        }
+
+        filaPie.addView(btnCerrar)
+        filaPie.addView(btnConfirmar)
+
+        card.addView(tvTitulo)
+        card.addView(tvRutaExp)
+        card.addView(filaNav)
+        card.addView(scrollExp)
+        card.addView(filaPie)
+
+        renderizarDir()
+        dialog.show()
+    }
+
+    private fun guardarRutaEnHistorial(ruta: String) {
+        val lista = obtenerHistorialDestinos().toMutableList()
+        lista.remove(ruta)
+        lista.add(0, ruta)
+        val recortada = lista.take(12)
+        val json = JSONArray(recortada).toString()
+        prefs.edit().putString("historial_rutas", json).apply()
+    }
+
+    private fun obtenerHistorialDestinos(): List<String> {
+        val raw = prefs.getString("historial_rutas", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optString(it) }.filter { it.isNotBlank() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun mostrarHistorialDestinos() {
+        val rutas = obtenerHistorialDestinos()
+        if (rutas.isEmpty()) {
+            Toast.makeText(this, "Aún no hay carpetas guardadas.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Carpetas guardadas")
+            .setItems(rutas.toTypedArray()) { _, which ->
+                val elegida = rutas[which]
+                destinoPersonalizado = elegida
+                tvDestinoPersonalizado.text = "Destino: $elegida"
+                tvLog.text = "Destino seleccionado:\n$elegida"
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
+    }
+
     private sealed class RespuestaPassword {
         data class Extraer(val password: String, val aplicarATodos: Boolean) : RespuestaPassword()
         object Omitir : RespuestaPassword()
@@ -701,13 +1132,25 @@ class MainActivity : AppCompatActivity() {
             if (!destDir.exists()) destDir.mkdirs()
             raf = RandomAccessFile(archivo, "r")
             val inStream = RandomAccessFileInStream(raf)
-
             inArchive = abrirArchivoConFormatos(inStream, archivo, password)
 
-            val items = inArchive.numberOfItems.coerceAtLeast(1)
+            val totalItems = inArchive.numberOfItems
+            // Calcular tamaño total real en bytes para progreso fluido (1%, 14%, 38%...)
+            var totalBytes = 0L
+            for (i in 0 until totalItems) {
+                val isFolder = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
+                if (!isFolder) {
+                    val sz = (inArchive.getProperty(i, PropID.SIZE) as? Long) ?: 0L
+                    if (sz > 0) totalBytes += sz
+                }
+            }
+            if (totalBytes <= 0L) totalBytes = archivo.length().coerceAtLeast(1L)
+
+            var writtenBytes = 0L
+            var lastReportedPct = -1
             var falloPassword = false
 
-            for (i in 0 until inArchive.numberOfItems) {
+            for (i in 0 until totalItems) {
                 val isFolder = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
                 val path = (inArchive.getProperty(i, PropID.PATH) as? String) ?: "archivo_$i"
                 val outFile = File(destDir, path)
@@ -719,6 +1162,12 @@ class MainActivity : AppCompatActivity() {
                     val result = FileOutputStream(outFile).use { fos ->
                         val callback = ISequentialOutStream { data ->
                             fos.write(data)
+                            writtenBytes += data.size
+                            val pct = ((writtenBytes * 100) / totalBytes).toInt().coerceIn(0, 99)
+                            if (pct != lastReportedPct) {
+                                lastReportedPct = pct
+                                onProgress(pct)
+                            }
                             data.size
                         }
                         if (password.isNullOrEmpty()) {
@@ -739,12 +1188,12 @@ class MainActivity : AppCompatActivity() {
                         extraidos.add(outFile)
                     }
                 }
-                onProgress(((i + 1) * 100) / items)
             }
 
             if (falloPassword) {
                 ResultadoExtraccion(emptyList(), requierePassword = true, error = "Contraseña requerida o incorrecta")
             } else {
+                onProgress(100)
                 ResultadoExtraccion(extraidos)
             }
         } catch (e: Exception) {
@@ -920,26 +1369,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun cargarListaArchivosEnCarpeta(carpeta: File) {
-        archivosSeleccionados.clear()
-        contenedorArchivos.removeAllViews()
-        val lista = carpeta.listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: emptyList()
-        for (f in lista) {
-            agregarItemArchivoUI(f)
-        }
-        scrollArchivos.visibility = if (lista.isNotEmpty()) View.VISIBLE else View.GONE
-    }
-
     private fun agregarItemArchivoUI(archivo: File) {
         val fila = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = crearFondoInput(18f)
-            setPadding(16, 8, 16, 8)
+            background = crearFondoInput(16f)
+            setPadding(14, 6, 14, 6)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 8 }
+            ).apply { bottomMargin = 6 }
         }
 
         val cb = CheckBox(this).apply {
@@ -950,7 +1389,7 @@ class MainActivity : AppCompatActivity() {
         val tv = TextView(this).apply {
             text = archivo.name
             setTextColor(colorTextPrimary)
-            textSize = 12f
+            textSize = 11.5f
             setSingleLine(true)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
