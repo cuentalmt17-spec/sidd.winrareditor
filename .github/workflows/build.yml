@@ -74,8 +74,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view latest --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            for asset in $(gh release view latest --repo "${{ github.repository }}" --json assets --jq '.[].name // empty' 2>/dev/null || true); do
+            for asset in $(gh release view latest --repo "${{ github.repository }}" --json assets --jq '.assets[].name'); do
               if [ "$asset" != "WinrarEditorSidd.apk" ] && [ "$asset" != "version.json" ]; then
+                echo "Borrando asset viejo: $asset"
                 gh release delete-asset latest "$asset" --repo "${{ github.repository }}" --yes || true
               fi
             done
