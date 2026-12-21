@@ -1,14 +1,16 @@
 package com.sidd.winrareditor
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.net.Uri
+import android.os.Build
 import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
@@ -16,7 +18,154 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.FileProvider
 import com.sidd.winrareditor.ui.UiTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+
+object Updater {
+
+    private const val VERSION_JSON_URL =
+        "https://raw.githubusercontent.com/cuentalmt17-spec/sidd.winrareditor/main/version.json"
+
+    suspend fun checkAndUpdate(
+        activity: Activity,
+        currentVersionCode: Int,
+        currentVersionName: String,
+        onStatus: (String) -> Unit
+    ) {
+        try {
+            val remote = withContext(Dispatchers.IO) { fetchVersionJson() }
+            if (remote == null) {
+                onStatus("No se pudo consultar version.json.")
+                return
+            }
+
+            val remoteCode = remote.optInt("versionCode", 0)
+            val remoteName = remote.optString("versionName", "latest")
+            val apkUrl = remote.optString("apkUrl", "")
+
+            if (remoteCode <= currentVersionCode || apkUrl.isBlank()) {
+                onStatus("Ya tenés la última versión (v$currentVersionName).")
+                return
+            }
+
+            onStatus("Descargando $remoteName...")
+
+            val cancelado = AtomicBoolean(false)
+            val dialog = withContext(Dispatchers.Main) {
+                ProgresoActualizacionDialog(activity, "v$remoteName") {
+                    cancelado.set(true)
+                }.also { it.show() }
+            }
+
+            val apkFile = try {
+                withContext(Dispatchers.IO) {
+                    descargarApk(activity, apkUrl, cancelado) { descargados, total ->
+                        dialog.actualizar(descargados, total, "Winrar Editor Sidd · $remoteName")
+                    }
+                }
+            } finally {
+                dialog.dismiss()
+            }
+
+            if (cancelado.get()) {
+                onStatus("Actualización cancelada.")
+                return
+            }
+
+            if (apkFile == null || !apkFile.exists()) {
+                onStatus("Error al descargar el APK.")
+                return
+            }
+
+            withContext(Dispatchers.Main) {
+                instalarApk(activity, apkFile)
+            }
+            onStatus("Listo para instalar $remoteName.")
+        } catch (e: Exception) {
+            onStatus("Error al actualizar: ${e.message ?: "fallo de red"}")
+        }
+    }
+
+    private fun fetchVersionJson(): JSONObject? {
+        val conn = (URL(VERSION_JSON_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12_000
+            readTimeout = 12_000
+            requestProperty("Cache-Control", "no-cache")
+        }
+        return conn.inputStream.use { stream ->
+            val raw = stream.bufferedReader().readText()
+            JSONObject(raw)
+        }
+    }
+
+    private fun descargarApk(
+        activity: Activity,
+        apkUrl: String,
+        cancelado: AtomicBoolean,
+        onProgreso: (descargados: Long, total: Long) -> Unit
+    ): File? {
+        val outDir = File(activity.cacheDir, "updates").apply { mkdirs() }
+        val outFile = File(outDir, "WinrarEditorSidd.apk")
+
+        val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+        }
+
+        val totalBytes = conn.contentLengthLong
+        var descargados = 0L
+
+        conn.inputStream.use { input ->
+            FileOutputStream(outFile).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                var lastReport = 0L
+                while (true) {
+                    if (cancelado.get()) {
+                        outFile.delete()
+                        return null
+                    }
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    output.write(buffer, 0, read)
+                    descargados += read
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastReport >= 120L || (totalBytes > 0L && descargados == totalBytes)) {
+                        lastReport = now
+                        onProgreso(descargados, totalBytes)
+                    }
+                }
+                output.flush()
+            }
+        }
+        onProgreso(descargados, totalBytes)
+        return outFile
+    }
+
+    private fun instalarApk(activity: Activity, apkFile: File) {
+        val uri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apkFile)
+        } else {
+            Uri.fromFile(apkFile)
+        }
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        activity.startActivity(intent)
+    }
+}
 
 class ProgresoActualizacionDialog(
     private val activity: Activity,
@@ -36,7 +185,6 @@ class ProgresoActualizacionDialog(
             setPadding(44, 38, 44, 34)
         }
 
-        // Encabezado: ícono + título + chip de versión
         val header = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -81,7 +229,6 @@ class ProgresoActualizacionDialog(
         header.addView(chipVersion)
         card.addView(header)
 
-        // Barra degradada azul -> turquesa
         val track = GradientDrawable().apply {
             cornerRadius = 999f
             setColor(Color.parseColor("#2294A3B8"))
@@ -91,7 +238,9 @@ class ProgresoActualizacionDialog(
             intArrayOf(UiTheme.accentBlue, UiTheme.accentTeal)
         ).apply { cornerRadius = 999f }
 
-        val layer = LayerDrawable(arrayOf(track, ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL))).apply {
+        val layer = LayerDrawable(
+            arrayOf(track, ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL))
+        ).apply {
             setId(0, android.R.id.background)
             setId(1, android.R.id.progress)
         }
@@ -107,7 +256,6 @@ class ProgresoActualizacionDialog(
         }
         card.addView(progressBar)
 
-        // Fila de métricas: cuánto va / cuánto pesa + %
         val filaStats = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -177,6 +325,7 @@ class ProgresoActualizacionDialog(
             }
             if (totalBytes > 0L) {
                 val pct = ((bytesDescargados * 100.0) / totalBytes).coerceIn(0.0, 100.0)
+                progressBar.isIndeterminate = false
                 progressBar.progress = (pct * 10).toInt()
                 tvPct.text = "${pct.toInt()}%"
                 tvBytes.text = "${formatearMb(bytesDescargados)} / ${formatearMb(totalBytes)}"
