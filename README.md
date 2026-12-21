@@ -2,10 +2,10 @@
   <img src="app/src/main/res/drawable/icon.jpg" alt="Winrar Editor Sidd" width="240" height="240" />
   <h1>Winrar Editor Sidd</h1>
   <p>
-    Utilidad nativa para Android orientada a la gestión de archivos comprimidos, división/unión en bloques y organización de video.
+    Utilidad nativa para Android orientada a la extracción con motor <code>sevenzipjbinding</code>, división/unión de bloques y organización de bibliotecas de video.
   </p>
   <p>
-    <sub>Android · Kotlin · GitHub Actions</sub>
+    <sub>Android · Kotlin · GitHub Actions · Dark UI</sub>
   </p>
 </div>
 
@@ -13,12 +13,18 @@
 
 ## Descripción
 
-**Winrar Editor Sidd** reúne en una sola aplicación de interfaz oscura y directa las herramientas esenciales para manipular archivos pesados desde el dispositivo, eliminando pasos manuales y manteniendo el orden en directorios y bibliotecas de video.
+**Winrar Editor Sidd** reúne en una interfaz oscura, minimalista y con pestañas aisladas (**Extraer**, **Partir/Unir** y **MKV**) las herramientas necesarias para trabajar con archivos pesados sin pisar procesos ni perder el orden de tus carpetas.
 
 ## Funciones principales
 
-- **Extracción y renombrado automático**  
-  Soporte orientado a archivos comprimidos (`.rar`, `.rar5`, `.7z`, `.zip` y volúmenes multiparte) junto con renombrado automático por patrón de temporada y episodio (`x.y`), conservando el número y la extensión original.
+- **Extracción inteligente y contraseña maestra**  
+  Soporte para `.rar`, `.rar5`, `.7z`, `.zip` y formatos compatibles, con un único cartel según haya o no archivos protegidos, contraseña maestra (`M`) con excepciones (`X`) sin borrar ni pisar la clave principal, intentos ilimitados e historial local con desplegable y borrado individual.
+- **Renombrado automático estricto por patrón `x.y`**  
+  Si activás el renombrado automático, la app actúa únicamente sobre archivos de **video** cuyo nombre tenga el código de temporada y episodio `x.y` (ignorando subtítulos, imágenes u otros extras), reemplazando el prefijo sucio por el nombre base elegido y conservando `x.y` y la extensión:
   ```text
-  Origen:  Idkwkwkd 2.5.mkv
-  Destino: Goku black 2.5.mkv
+  Archivo extraído: Idkwkwkd 2.5.mkv
+  Nombre base:      Goku black
+  Resultado final:  Goku black 2.5.mkv
+
+  Qué se conserva:  "2.5" (temporada.episodio) + ".mkv" (extensión)
+  Qué se ignora:    "Idkwkwkd" (se reemplaza) · subtítulos/imágenes (no se tocan)
