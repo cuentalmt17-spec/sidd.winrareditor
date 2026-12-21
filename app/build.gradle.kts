@@ -4,6 +4,7 @@ plugins {
 }
 
 val buildNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+val releaseVersionCode = 1000 + buildNum
 
 android {
     namespace = "com.sidd.winrareditor"
@@ -13,8 +14,8 @@ android {
         applicationId = "com.sidd.winrareditor"
         minSdk = 24
         targetSdk = 34
-        versionCode = buildNum
-        versionName = "1.0.$buildNum"
+        versionCode = releaseVersionCode
+        versionName = "1.1.$buildNum"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
