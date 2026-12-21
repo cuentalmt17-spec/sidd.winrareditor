@@ -36,6 +36,7 @@ import com.sidd.winrareditor.ui.UiTheme
 import com.sidd.winrareditor.utils.ArchiveExtractor
 import com.sidd.winrareditor.utils.ExtractionController
 import com.sidd.winrareditor.utils.FileTools
+import com.sidd.winrareditor.utils.MkvInspector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -1093,14 +1094,20 @@ class MainActivity : AppCompatActivity() {
                 if (videos.isEmpty()) {
                     actualizarEstadoTab(2, "Sin MKV", "No se encontraron archivos .mkv en $ruta")
                 } else {
-                    val baseName = etNombreMkv.text.toString().trim()
-                    val totalTemp = etTotalTemporada.text.toString().trim()
-                    val detalle = if (baseName.isNotEmpty()) {
-                        videos.joinToString("\n") { "▸ ${it.name} → ${construirNombreMkv(baseName, it, totalTemp)}" }
-                    } else {
-                        videos.joinToString("\n") { "▸ ${it.name}" }
+                    actualizarEstadoTab(2, "Analizando ${videos.size} MKV...", "Leyendo pistas de video, audio y subtítulos...")
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val baseName = etNombreMkv.text.toString().trim()
+                        val totalTemp = etTotalTemporada.text.toString().trim()
+                        val bloques = videos.map { vid ->
+                            val info = MkvInspector.analizar(vid)
+                            if (baseName.isNotEmpty()) {
+                                "$info\n   → ${construirNombreMkv(baseName, vid, totalTemp)}"
+                            } else {
+                                info
+                            }
+                        }
+                        actualizarEstadoTab(2, "MKV analizados (${videos.size})", bloques.joinToString("\n\n"))
                     }
-                    actualizarEstadoTab(2, "MKV encontrados (${videos.size})", detalle)
                 }
             }
         }
