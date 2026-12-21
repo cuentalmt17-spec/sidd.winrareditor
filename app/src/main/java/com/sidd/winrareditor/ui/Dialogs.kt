@@ -489,6 +489,125 @@ object Dialogs {
         dialog.show()
     }
 
+    suspend fun pedirOpcionesExtraccion(
+        context: Context,
+        totalArchivos: Int,
+        nombreBaseActual: String,
+        eliminarActual: Boolean
+    ): RespuestaPassword = withContext(Dispatchers.Main) {
+        val deferred = CompletableDeferred<RespuestaPassword>()
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiTheme.crearFondoDialog()
+            setPadding(46, 40, 46, 34)
+        }
+
+        val filaTitulo = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 12)
+        }
+
+        filaTitulo.addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_archive_minimal)
+            layoutParams = LinearLayout.LayoutParams(48, 48).apply { marginEnd = 12 }
+        })
+
+        filaTitulo.addView(TextView(context).apply {
+            text = if (totalArchivos > 1) "Opciones de extracción ($totalArchivos)" else "Opciones de extracción"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(UiTheme.textPrimary)
+        })
+        card.addView(filaTitulo)
+
+        val etRenombrar = EditText(context).apply {
+            hint = "Renombrado automático (opcional, ejemplo Vinland Saga x.y.mkv)"
+            setText(nombreBaseActual)
+            setTextColor(UiTheme.textPrimary)
+            setHintTextColor(UiTheme.textSecondary)
+            textSize = 12f
+            background = UiTheme.crearFondoInput(16f)
+            setPadding(22, 16, 22, 16)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 6
+                bottomMargin = 12
+            }
+        }
+
+        val cbEliminar = CheckBox(context).apply {
+            text = if (totalArchivos > 1) {
+                "Eliminar archivos comprimidos al extraer"
+            } else {
+                "Eliminar archivo comprimido al extraer"
+            }
+            isChecked = eliminarActual
+            textSize = 12f
+            setTextColor(UiTheme.textSecondary)
+            buttonTintList = ColorStateList.valueOf(UiTheme.accentBlue)
+            setPadding(4, 0, 0, 16)
+        }
+
+        val dialog = AlertDialog.Builder(context)
+            .setView(card)
+            .setCancelable(false)
+            .create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        UiTheme.aplicarBlurDialog(context, dialog)
+
+        val fila = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        fila.addView(Button(context).apply {
+            text = "Cancelar"
+            isAllCaps = false
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#F87171"))
+            background = UiTheme.crearFondoGlass(18f, Color.parseColor("#40F87171"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 90).apply {
+                marginEnd = 10
+            }
+            setPadding(24, 0, 24, 0)
+            setOnClickListener {
+                dialog.dismiss()
+                deferred.complete(RespuestaPassword.Cancelar)
+            }
+        })
+        fila.addView(Button(context).apply {
+            text = "Extraer"
+            isAllCaps = false
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(UiTheme.textPrimary)
+            background = UiTheme.crearBotonPrincipal(18f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 90)
+            setPadding(30, 0, 30, 0)
+            setOnClickListener {
+                dialog.dismiss()
+                deferred.complete(
+                    RespuestaPassword.Extraer(
+                        password = "",
+                        aplicarATodos = false,
+                        nombreBase = etRenombrar.text.toString().trim(),
+                        eliminarAlExtraer = cbEliminar.isChecked
+                    )
+                )
+            }
+        })
+
+        card.addView(etRenombrar)
+        card.addView(cbEliminar)
+        card.addView(fila)
+
+        dialog.show()
+        deferred.await()
+    }
+
     suspend fun pedirPasswordDialog(
         context: Context,
         nombreArchivo: String,
@@ -569,7 +688,6 @@ object Dialogs {
             setPadding(0, 4, 0, 8)
         }
 
-        // Separador sutil + Nota 2 dentro del cartel
         val separador = View(context).apply {
             setBackgroundColor(Color.parseColor("#2694A3B8"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
