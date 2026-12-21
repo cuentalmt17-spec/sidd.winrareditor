@@ -47,12 +47,20 @@ object Updater {
                 return
             }
 
-            val remoteCode = remote.optInt("versionCode", 0)
-            val remoteName = remote.optString("versionName", "latest")
-            val apkUrl = remote.optString("apkUrl", "")
+            val remoteCode = remote.optInt("versionCode", remote.optInt("version_code", 0))
+            val remoteName = remote.optString(
+                "versionName",
+                remote.optString("version_name", remote.optString("tag", "latest"))
+            )
+            val apkUrl = remote.optString(
+                "apkUrl",
+                remote.optString("apk_url", remote.optString("download_url", ""))
+            )
 
             if (remoteCode <= currentVersionCode || apkUrl.isBlank()) {
-                onStatus("Ya tenés la última versión (v$currentVersionName).")
+                onStatus(
+                    "Ya tenés la última versión (v$currentVersionName · code $currentVersionCode vs $remoteCode)."
+                )
                 return
             }
 
@@ -95,10 +103,15 @@ object Updater {
     }
 
     private fun fetchVersionJson(): JSONObject? {
-        val conn = (URL(VERSION_JSON_URL).openConnection() as HttpURLConnection).apply {
+        val sep = if (VERSION_JSON_URL.contains("?")) "&" else "?"
+        val urlConCacheBuster = "$VERSION_JSON_URL${sep}t=${System.currentTimeMillis()}"
+        val conn = (URL(urlConCacheBuster).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12_000
             readTimeout = 12_000
-            setRequestProperty("Cache-Control", "no-cache")
+            useCaches = false
+            instanceFollowRedirects = true
+            setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate")
+            setRequestProperty("Pragma", "no-cache")
         }
         return try {
             conn.inputStream.use { stream ->
@@ -119,10 +132,14 @@ object Updater {
         val outDir = File(activity.cacheDir, "updates").apply { mkdirs() }
         val outFile = File(outDir, "WinrarEditorSidd.apk")
 
-        val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+        val sep = if (apkUrl.contains("?")) "&" else "?"
+        val urlFinal = "$apkUrl${sep}t=${System.currentTimeMillis()}"
+        val conn = (URL(urlFinal).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
+            useCaches = false
             instanceFollowRedirects = true
+            setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate")
         }
 
         val totalBytes = conn.contentLengthLong
