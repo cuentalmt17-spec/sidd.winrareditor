@@ -10,11 +10,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -36,6 +40,7 @@ import kotlin.math.abs
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tabs: TabLayout
+    private lateinit var contentZone: LinearLayout
     private lateinit var tvEstadoTitulo: TextView
     private lateinit var tvLog: TextView
     private lateinit var tvRutaActual: TextView
@@ -57,6 +62,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDestinoPersonalizado: TextView
     private lateinit var gestureDetector: GestureDetector
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var isTabAnimating = false
     private var tabActual = 0
     private val prefs by lazy { getSharedPreferences("sidd_winrar_prefs", Context.MODE_PRIVATE) }
 
@@ -156,33 +163,55 @@ class MainActivity : AppCompatActivity() {
         }
         rootOuter.addView(root)
 
+        // Nota 1: Icono de la app + Winrar Editor Sidd + CODE VERSION
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 24)
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+
+        val brandContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginEnd = 12
             }
         }
-        header.addView(TextView(this).apply {
-            text = "winrar editor siddhartha"
+
+        val ivAppIcon = ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = UiTheme.crearCardOpaca(24f, "#FF0B1C24", "#4D38BDF8")
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(98, 98).apply {
+                marginEnd = 20
+            }
+        }
+
+        val headerText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        headerText.addView(TextView(this).apply {
+            text = "Winrar Editor Sidd"
             textSize = 16.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
             letterSpacing = 0.02f
             setSingleLine(true)
         })
-        header.addView(TextView(this).apply {
-            text = "v${BuildConfig.VERSION_NAME}"
-            textSize = 11f
+        headerText.addView(TextView(this).apply {
+            text = "CODE VERSION v${BuildConfig.VERSION_NAME}"
+            textSize = 9.8f
             setTextColor(UiTheme.accentBlue)
-            letterSpacing = 0.08f
-            setPadding(0, 3, 0, 0)
+            letterSpacing = 0.16f
+            setPadding(0, 4, 0, 0)
+            setSingleLine(true)
         })
-        headerRow.addView(header)
+
+        brandContainer.addView(ivAppIcon)
+        brandContainer.addView(headerText)
+        headerRow.addView(brandContainer)
+
         headerRow.addView(Button(this).apply {
             text = "Actualizar"
             isAllCaps = false
@@ -217,6 +246,16 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = 20 }
         }
         root.addView(tabs)
+
+        // Nota 2: Toda esta zona es la que se anima al cambiar de pestaña
+        contentZone = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(contentZone)
 
         val cardUbicacion = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -356,7 +395,7 @@ class MainActivity : AppCompatActivity() {
             addView(contenedorArchivos)
         }
         cardUbicacion.addView(scrollArchivos)
-        root.addView(cardUbicacion)
+        contentZone.addView(cardUbicacion)
 
         layoutDestino = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -448,7 +487,7 @@ class MainActivity : AppCompatActivity() {
             }
             filaDestinoExtra.visibility = if (modoDestino == 2) View.VISIBLE else View.GONE
         }
-        root.addView(layoutDestino)
+        contentZone.addView(layoutDestino)
 
         etTamanoMB = EditText(this).apply {
             hint = "Tamaño por parte en MB (ej. 1024 = 1GB)"
@@ -464,7 +503,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 10 }
         }
-        root.addView(etTamanoMB)
+        contentZone.addView(etTamanoMB)
 
         cbBorrarPartes = CheckBox(this).apply {
             text = "Borrar partes al terminar de unir"
@@ -474,7 +513,7 @@ class MainActivity : AppCompatActivity() {
             buttonTintList = ColorStateList.valueOf(UiTheme.accentBlue)
             setPadding(6, 0, 0, 14)
         }
-        root.addView(cbBorrarPartes)
+        contentZone.addView(cbBorrarPartes)
 
         btnAccion = Button(this).apply {
             text = "EXTRAER"
@@ -487,7 +526,7 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = 16
             }
         }
-        root.addView(btnAccion)
+        contentZone.addView(btnAccion)
 
         btnUnir = Button(this).apply {
             text = "Unir partes (.part.00 / .001)"
@@ -499,7 +538,7 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = 16
             }
         }
-        root.addView(btnUnir)
+        contentZone.addView(btnUnir)
 
         layoutProgresoExtraccion = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -543,7 +582,7 @@ class MainActivity : AppCompatActivity() {
         }
         layoutProgresoExtraccion.addView(filaProg)
         layoutProgresoExtraccion.addView(barraProgresoExtraccion)
-        root.addView(layoutProgresoExtraccion)
+        contentZone.addView(layoutProgresoExtraccion)
 
         val cardLog = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -570,20 +609,12 @@ class MainActivity : AppCompatActivity() {
         }
         cardLog.addView(tvEstadoTitulo)
         cardLog.addView(tvLog)
-        root.addView(cardLog)
+        contentZone.addView(cardLog)
 
         tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) {
-                tabActual = tab.position
-                layoutDestino.visibility = if (tabActual == 0) View.VISIBLE else View.GONE
-                etTamanoMB.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
-                cbBorrarPartes.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
-                btnUnir.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
-                btnAccion.text = when (tabActual) {
-                    1 -> "PARTIR ARCHIVO"
-                    2 -> "ANALIZAR CARPETA MKV"
-                    else -> "EXTRAER"
-                }
+                if (tab.position == tabActual) return
+                animarCambioTab(tab.position)
             }
             override fun onTabUnselected(tab: TabLayout.Tab) {}
             override fun onTabReselected(tab: TabLayout.Tab) {}
@@ -593,6 +624,49 @@ class MainActivity : AppCompatActivity() {
         btnUnir.setOnClickListener { ejecutarUnirPartes() }
 
         setContentView(rootOuter)
+    }
+
+    // Misma animación suave de salida -> cambio -> entrada de toggleRotation()
+    private fun animarCambioTab(nuevoTab: Int) {
+        if (isTabAnimating) return
+        isTabAnimating = true
+        tabActual = nuevoTab
+
+        val outInterpolator = AccelerateDecelerateInterpolator()
+        val inInterpolator = DecelerateInterpolator(1.3f)
+
+        contentZone.animate().cancel()
+        contentZone.animate()
+            .alpha(0f)
+            .scaleX(0.985f)
+            .scaleY(0.985f)
+            .setDuration(180L)
+            .setInterpolator(outInterpolator)
+            .withLayer()
+            .withEndAction {
+                layoutDestino.visibility = if (tabActual == 0) View.VISIBLE else View.GONE
+                etTamanoMB.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
+                cbBorrarPartes.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
+                btnUnir.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
+                btnAccion.text = when (tabActual) {
+                    1 -> "PARTIR ARCHIVO"
+                    2 -> "ANALIZAR CARPETA MKV"
+                    else -> "EXTRAER"
+                }
+
+                mainHandler.postDelayed({
+                    contentZone.animate()
+                        .alpha(1f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(240L)
+                        .setInterpolator(inInterpolator)
+                        .withLayer()
+                        .withEndAction { isTabAnimating = false }
+                        .start()
+                }, 40L)
+            }
+            .start()
     }
 
     private fun configurarBarraEstadoOscura() {
@@ -916,5 +990,10 @@ class MainActivity : AppCompatActivity() {
                 data = Uri.parse("package:$packageName")
             })
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        mainHandler.removeCallbacksAndMessages(null)
     }
 }
