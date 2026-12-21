@@ -33,10 +33,10 @@ import com.sidd.winrareditor.ui.RespuestaExcepcion
 import com.sidd.winrareditor.ui.RespuestaPassword
 import com.sidd.winrareditor.ui.UiTheme
 import com.sidd.winrareditor.utils.ArchiveExtractor
+import com.sidd.winrareditor.utils.ExtractionController
 import com.sidd.winrareditor.utils.FileTools
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
 import kotlin.math.abs
@@ -72,11 +72,11 @@ class MainActivity : AppCompatActivity() {
     private var tabActual = 0
     private val prefs by lazy { getSharedPreferences("sidd_winrar_prefs", Context.MODE_PRIVATE) }
 
-    // Nota 1: bloqueo de doble extracción
+    // Bloqueo de doble extracción
     @Volatile
     private var extrayendo = false
 
-    // Nota 2: estado independiente por pestaña (0 = Extraer, 1 = Partir/Unir, 2 = MKV)
+    // Estado independiente por pestaña (0 = Extraer, 1 = Partir/Unir, 2 = MKV)
     private data class EstadoTab(
         var titulo: String = "Listo",
         var log: String = "",
@@ -117,9 +117,6 @@ class MainActivity : AppCompatActivity() {
 
     private data class ItemArchivo(val file: File, val checkBox: CheckBox, val rowView: View)
     private val archivosSeleccionados = mutableListOf<ItemArchivo>()
-    private var passwordGlobal: String? = null
-    private var nombreBaseGlobal: String = ""
-    private var eliminarGlobal: Boolean = false
 
     private val pedirNotificaciones = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -160,9 +157,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Nota 5: verificar siempre si el permiso de todos los archivos sigue activo
         pedirPermisoAlmacenamiento()
-        // Nota 4: limpiar rutas borradas del historial y actualizar UI si la actual ya no existe
         limpiarHistorialInexistente()
         if (::tvDestinoPersonalizado.isInitialized) {
             tvDestinoPersonalizado.text = "↳ $destinoPersonalizado"
@@ -198,7 +193,6 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        // Contenedor raíz para soportar el cartel flotante animado (Nota 1)
         val frameRoot = FrameLayout(this)
 
         val rootOuter = ScrollView(this).apply {
@@ -215,7 +209,7 @@ class MainActivity : AppCompatActivity() {
         rootOuter.addView(root)
         frameRoot.addView(rootOuter)
 
-        // Cabecera: Icono + Winrar Editor Sidd + CODE VERSION
+        // Cabecera
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -663,7 +657,6 @@ class MainActivity : AppCompatActivity() {
         cardLog.addView(tvLog)
         contentZone.addView(cardLog)
 
-        // Nota 1: Cartel flotante animado
         toastFlotante = TextView(this).apply {
             text = "Espera, aún se están extrayendo archivos"
             textSize = 12.5f
@@ -817,13 +810,12 @@ class MainActivity : AppCompatActivity() {
 
         when (tabActual) {
             0 -> {
-                // Nota 1: bloquear ejecuciones paralelas de extracción
                 if (extrayendo) {
                     mostrarCartelFlotante("Espera, aún se están extrayendo archivos")
                     return
                 }
 
-                var objetivo = when {
+                val objetivo = when {
                     marcados.isNotEmpty() -> marcados
                     file.exists() && file.isDirectory ->
                         file.listFiles()?.filter { it.isFile && it.extension.lowercase() in ArchiveExtractor.extsComprimidos } ?: emptyList()
@@ -841,191 +833,18 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 extrayendo = true
-                passwordGlobal = null
-                nombreBaseGlobal = ""
-                eliminarGlobal = false
-
                 lifecycleScope.launch(Dispatchers.IO) {
-                    try {
-                        // Nota 3: Validación previa de espacio en destino
-                        val carpetaRef = when (modoDestino) {
-                            1 -> objetivo.first().parentFile ?: File(destinoPersonalizado)
-                            2 -> File(destinoPersonalizado)
-                            else -> objetivo.first().parentFile ?: File(destinoPersonalizado)
-                        }
-                        val espacioLibre = ArchiveExtractor.obtenerEspacioLibre(carpetaRef)
-                        val conTamano = objetivo.map { it to ArchiveExtractor.calcularTamanoDescomprimido(it) }
-                        val totalNecesario = conTamano.sumOf { it.second }
-
-                        if (totalNecesario > espacioLibre) {
-                            if (objetivo.size == 1) {
-                                Dialogs.mostrarEspacioInsuficienteSimple(this@MainActivity, totalNecesario, espacioLibre)
-                                actualizarProgresoTab(0, false, "", 0)
-                                actualizarEstadoTab(0, "Espacio insuficiente", "No hay suficiente espacio libre en la ruta de destino.")
-                                return@launch
-                            } else {
-                                val filtrados = Dialogs.mostrarEspacioInsuficienteInteractivo(this@MainActivity, conTamano, espacioLibre)
-                                if (filtrados.isNullOrEmpty()) {
-                                    actualizarProgresoTab(0, false, "", 0)
-                                    actualizarEstadoTab(0, "Cancelado", "Extracción cancelada por espacio insuficiente.")
-                                    return@launch
-                                }
-                                objetivo = filtrados
-                            }
-                        }
-
-                        // Nota 7: Cartel único inteligente (según si hay archivos con contraseña o no)
-                        val algunoProtegido = objetivo.any { ArchiveExtractor.requierePasswordArchivo(it) }
-                        val respuestaInicial = if (algunoProtegido) {
-                            val primerProtegido = objetivo.firstOrNull { ArchiveExtractor.requierePasswordArchivo(it) } ?: objetivo.first()
-                            Dialogs.pedirPasswordDialog(
-                                context = this@MainActivity,
-                                nombreArchivo = primerProtegido.name,
-                                totalArchivos = objetivo.size,
-                                nombreBaseActual = nombreBaseGlobal,
-                                eliminarActual = eliminarGlobal
-                            )
-                        } else {
-                            Dialogs.pedirOpcionesExtraccion(
-                                context = this@MainActivity,
-                                totalArchivos = objetivo.size,
-                                nombreBaseActual = nombreBaseGlobal,
-                                eliminarActual = eliminarGlobal
-                            )
-                        }
-
-                        if (respuestaInicial is RespuestaPassword.Cancelar) {
-                            actualizarProgresoTab(0, false, "", 0)
-                            actualizarEstadoTab(0, "Cancelado", "Extracción cancelada por el usuario.")
-                            return@launch
-                        }
-                        if (respuestaInicial is RespuestaPassword.Extraer) {
-                            nombreBaseGlobal = respuestaInicial.nombreBase
-                            eliminarGlobal = respuestaInicial.eliminarAlExtraer
-                            if (respuestaInicial.aplicarATodos && respuestaInicial.password.isNotEmpty()) {
-                                passwordGlobal = respuestaInicial.password
-                            }
-                        }
-
-                        actualizarProgresoTab(0, true, "Preparando ${objetivo.size} archivo(s)...", 0)
-                        actualizarEstadoTab(0, "Extrayendo...", "Iniciando proceso.")
-
-                        val sb = StringBuilder()
-                        var extraidos = 0
-                        var renombrados = 0
-                        var eliminados = 0
-                        var cancelado = false
-                        val totalArchivos = objetivo.size.coerceAtLeast(1)
-
-                        for ((idx, f) in objetivo.withIndex()) {
-                            if (cancelado) break
-                            val numeroActual = idx + 1
-                            val carpetaDestino = when (modoDestino) {
-                                1 -> f.parentFile ?: File(destinoPersonalizado)
-                                2 -> File(destinoPersonalizado)
-                                else -> File(f.parentFile, f.nameWithoutExtension)
-                            }
-                            guardarRutaEnHistorial(carpetaDestino.absolutePath)
-
-                            var passAUsar: String? = passwordGlobal ?: (
-                                if (respuestaInicial is RespuestaPassword.Extraer && idx == 0 && respuestaInicial.password.isNotEmpty()) {
-                                    respuestaInicial.password
-                                } else {
-                                    null
-                                }
-                            )
-
-                            val onProgress: (Int) -> Unit = { itemPct ->
-                                val globalPct = (((idx * 100) + itemPct) / totalArchivos).coerceIn(0, 100)
-                                actualizarProgresoTab(0, true, "$numeroActual/$totalArchivos · ${f.name}", globalPct)
-                                WorkService.actualizarProgreso(this@MainActivity, "Extrayendo...", f.name, globalPct)
-                            }
-
-                            var resultado = ArchiveExtractor.extraerConSevenZip(
-                                archivo = f,
-                                destDir = carpetaDestino,
-                                password = passAUsar,
-                                onProgress = onProgress,
-                                onArchivoExiste = { existe -> Dialogs.mostrarArchivoExistente(this@MainActivity, existe) }
-                            )
-
-                            // Nota 7 y Nota 8: intentos ilimitados de contraseña para excepción X sin pisar M
-                            while (resultado.requierePassword && !cancelado) {
-                                when (val resp = Dialogs.pedirExcepcionPassword(
-                                    context = this@MainActivity,
-                                    nombreArchivo = f.name
-                                )) {
-                                    RespuestaExcepcion.Cancelar -> {
-                                        cancelado = true
-                                        sb.append("Extracción cancelada por el usuario.\n")
-                                        break
-                                    }
-                                    RespuestaExcepcion.Omitir -> {
-                                        sb.append("— Omitido: ${f.name}\n")
-                                        break
-                                    }
-                                    is RespuestaExcepcion.Reintentar -> {
-                                        passAUsar = resp.password
-                                        resultado = ArchiveExtractor.extraerConSevenZip(
-                                            archivo = f,
-                                            destDir = carpetaDestino,
-                                            password = passAUsar,
-                                            onProgress = onProgress,
-                                            onArchivoExiste = { existe -> Dialogs.mostrarArchivoExistente(this@MainActivity, existe) }
-                                        )
-                                    }
-                                }
-                            }
-                            if (cancelado) break
-
-                            // Nota 8: intentar reparar si el archivo está dañado
-                            if (resultado.esDanado) {
-                                val reparar = Dialogs.mostrarRepararDanado(this@MainActivity, f.name)
-                                if (reparar) {
-                                    resultado = ArchiveExtractor.intentarRepararArchivo(f, carpetaDestino, passAUsar, onProgress)
-                                    if (resultado.archivos.isNotEmpty()) {
-                                        sb.append("• Reparado parcialmente: ${f.name}\n")
-                                    } else {
-                                        sb.append("× No se pudo reparar (se dejó intacto): ${f.name}\n")
-                                    }
-                                } else {
-                                    sb.append("— Dañado (se dejó intacto): ${f.name}\n")
-                                }
-                            }
-
-                            if (resultado.archivos.isNotEmpty()) {
-                                extraidos += resultado.archivos.size
-                                sb.append("✓ ${f.name} (${resultado.archivos.size})\n")
-                                sb.append("  ↳ ${ArchiveExtractor.normalizarRuta(carpetaDestino.absolutePath)}\n")
-                                if (nombreBaseGlobal.isNotEmpty()) {
-                                    for (ex in resultado.archivos) {
-                                        val res = FileTools.renombrarExtraido(ex, nombreBaseGlobal)
-                                        if (res.name != ex.name) {
-                                            renombrados++
-                                            sb.append("  ▸ ${ex.name} → ${res.name}\n")
-                                        }
-                                    }
-                                }
-                                if (eliminarGlobal && f.exists() && f.delete()) {
-                                    eliminados++
-                                    sb.append("  × Original eliminado: ${f.name}\n")
-                                }
-                                withContext(Dispatchers.Main) { quitarItemDeLista(f) }
-                            } else if (!resultado.requierePassword && !resultado.esDanado) {
-                                sb.append("× ${f.name}: ${resultado.error ?: "No se pudo extraer"}\n")
-                            }
-                        }
-
-                        val finalPct = if (!cancelado) 100 else estadosPorTab[0].progresoPct
-                        actualizarProgresoTab(0, true, if (!cancelado) "Completado" else "Cancelado", finalPct)
-                        val extraMsg = if (eliminados > 0) ", $eliminados eliminado(s)" else ""
-                        val tituloFinal = if (!cancelado) "Extracción completada" else "Extracción cancelada"
-                        sb.append("\n$extraidos extraído(s), $renombrados renombrado(s)$extraMsg.")
-                        actualizarEstadoTab(0, tituloFinal, sb.toString().trim())
-                    } finally {
-                        extrayendo = false
-                        WorkService.detener(this@MainActivity)
-                    }
+                    ExtractionController.ejecutarLote(
+                        context = this@MainActivity,
+                        objetivoInicial = objetivo,
+                        modoDestino = modoDestino,
+                        destinoPersonalizado = destinoPersonalizado,
+                        onGuardarRuta = { guardarRutaEnHistorial(it) },
+                        onQuitarDeLista = { quitarItemDeLista(it) },
+                        onProgreso = { texto, pct -> actualizarProgresoTab(0, true, texto, pct) },
+                        onEstado = { titulo, detalle -> actualizarEstadoTab(0, titulo, detalle) },
+                        onFinalizado = { extrayendo = false }
+                    )
                 }
             }
             1 -> {
