@@ -113,7 +113,7 @@ class MainActivity : AppCompatActivity() {
             primero?.let {
                 val parent = normalizarRuta(it.parent ?: it.absolutePath)
                 etRuta.setText(normalizarRuta(it.absolutePath))
-                tvRutaActual.text = "📍 $parent"
+                tvRutaActual.text = "▸ $parent"
                 ultimaCarpetaNavegada = parent
             }
             actualizarVisibilidadLista()
@@ -194,9 +194,9 @@ class MainActivity : AppCompatActivity() {
             setTabTextColors(colorTextSecondary, colorTextPrimary)
             setSelectedTabIndicatorColor(colorAccentBlue)
             setSelectedTabIndicatorHeight(4)
-            addTab(newTab().setText("📦 Extraer"))
-            addTab(newTab().setText("✂ Partir/Unir"))
-            addTab(newTab().setText("🎬 MKV"))
+            addTab(newTab().setText("Extraer"))
+            addTab(newTab().setText("Partir/Unir"))
+            addTab(newTab().setText("MKV"))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -227,7 +227,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         filaTopUbic.addView(TextView(this).apply {
-            text = "🗑 Limpiar lista"
+            text = "× Limpiar lista"
             textSize = 11f
             setTextColor(colorAccentBlue)
             setOnClickListener {
@@ -240,7 +240,7 @@ class MainActivity : AppCompatActivity() {
         cardUbicacion.addView(filaTopUbic)
 
         tvRutaActual = TextView(this).apply {
-            text = "📍 $ultimaCarpetaNavegada"
+            text = "▸ $ultimaCarpetaNavegada"
             textSize = 11.5f
             setTextColor(colorAccentBlue)
             setPadding(0, 6, 0, 10)
@@ -268,7 +268,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val btnExplorarPropio = Button(this).apply {
-            text = "📁 Explorar"
+            text = "▤ Explorar"
             isAllCaps = false
             textSize = 12.5f
             setTextColor(colorTextPrimary)
@@ -280,7 +280,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val btnSistema = Button(this).apply {
-            text = "📂 Selector Android"
+            text = "◇ Selector Android"
             isAllCaps = false
             textSize = 12.5f
             setTextColor(colorTextPrimary)
@@ -369,7 +369,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         tvDestinoPersonalizado = TextView(this).apply {
-            text = "📁 $destinoPersonalizado"
+            text = "↳ $destinoPersonalizado"
             textSize = 11f
             setTextColor(colorAccentTeal)
             setSingleLine(true)
@@ -377,7 +377,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnElegirDestino = Button(this).apply {
-            text = "📁 Cambiar"
+            text = "▤ Cambiar"
             isAllCaps = false
             textSize = 11f
             setTextColor(colorTextPrimary)
@@ -392,7 +392,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnHistorialDestino = Button(this).apply {
-            text = "★ Guardadas"
+            text = "∗ Guardadas"
             isAllCaps = false
             textSize = 11f
             setTextColor(colorAccentTeal)
@@ -436,7 +436,7 @@ class MainActivity : AppCompatActivity() {
 
         // Campo Nombre base (opcional)
         etNombreBase = EditText(this).apply {
-            hint = "✎ Renombrar (opcional, ej. Goku black)"
+            hint = "Renombrar (opcional, ej. Goku black)"
             setTextColor(colorTextPrimary)
             setHintTextColor(colorTextSecondary)
             textSize = 13f
@@ -450,7 +450,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(etNombreBase)
 
         cbEliminarAlExtraer = CheckBox(this).apply {
-            text = "🗑 Eliminar archivo comprimido al extraer"
+            text = "Eliminar archivo comprimido al extraer"
             isChecked = false
             textSize = 12f
             setTextColor(colorTextSecondary)
@@ -476,7 +476,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(etTamanoMB)
 
         cbBorrarPartes = CheckBox(this).apply {
-            text = "🗑 Borrar partes al terminar de unir"
+            text = "Borrar partes al terminar de unir"
             isChecked = true
             setTextColor(colorTextPrimary)
             visibility = View.GONE
@@ -487,7 +487,7 @@ class MainActivity : AppCompatActivity() {
 
         // Botón Principal
         btnAccion = Button(this).apply {
-            text = "📦 EXTRAER"
+            text = "EXTRAER"
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.12f
@@ -500,7 +500,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(btnAccion)
 
         btnUnir = Button(this).apply {
-            text = "🔗 Unir partes (.part.00 / .001)"
+            text = "Unir partes (.part.00 / .001)"
             isAllCaps = false
             setTextColor(colorAccentBlue)
             background = crearFondoGlass(22f, Color.parseColor("#4D38BDF8"))
@@ -553,7 +553,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = 16 }
         }
         tvLog = TextView(this).apply {
-            text = "Listo. Toca '📁 Explorar' para ver solo archivos comprimidos."
+            text = "Listo. Toca '▤ Explorar' para ver solo archivos comprimidos."
             setTextColor(colorTextSecondary)
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
@@ -574,7 +574,7 @@ class MainActivity : AppCompatActivity() {
                         etTamanoMB.visibility = View.GONE
                         cbBorrarPartes.visibility = View.GONE
                         btnUnir.visibility = View.GONE
-                        btnAccion.text = "📦 EXTRAER"
+                        btnAccion.text = "EXTRAER"
                     }
                     1 -> {
                         layoutDestino.visibility = View.GONE
@@ -583,7 +583,7 @@ class MainActivity : AppCompatActivity() {
                         etTamanoMB.visibility = View.VISIBLE
                         cbBorrarPartes.visibility = View.VISIBLE
                         btnUnir.visibility = View.VISIBLE
-                        btnAccion.text = "✂ PARTIR ARCHIVO"
+                        btnAccion.text = "PARTIR ARCHIVO"
                     }
                     2 -> {
                         layoutDestino.visibility = View.GONE
@@ -592,7 +592,7 @@ class MainActivity : AppCompatActivity() {
                         etTamanoMB.visibility = View.GONE
                         cbBorrarPartes.visibility = View.GONE
                         btnUnir.visibility = View.GONE
-                        btnAccion.text = "🎬 ANALIZAR CARPETA MKV"
+                        btnAccion.text = "ANALIZAR CARPETA MKV"
                     }
                 }
             }
@@ -615,7 +615,7 @@ class MainActivity : AppCompatActivity() {
                             file.listFiles()?.filter { it.isFile && it.extension.lowercase() in extsComprimidos } ?: emptyList()
                         file.exists() && file.isFile -> listOf(file)
                         else -> {
-                            tvLog.text = "✗ No existe la ruta: $ruta"
+                            tvLog.text = "× No existe la ruta: $ruta"
                             return@setOnClickListener
                         }
                     }
@@ -657,7 +657,7 @@ class MainActivity : AppCompatActivity() {
                                 runOnUiThread {
                                     barraProgresoExtraccion.progress = globalPct
                                     tvProgresoExtraccion.text =
-                                        "📦 $numeroActual/$totalArchivos · $globalPct% (${f.name})"
+                                        "◇ $numeroActual/$totalArchivos · $globalPct% (${f.name})"
                                 }
                             }
 
@@ -672,7 +672,7 @@ class MainActivity : AppCompatActivity() {
                                     )
                                     if (respuesta == RespuestaPassword.Cancelar) {
                                         cancelado = true
-                                        sb.append("\n✗ Extracción cancelada por el usuario.\n")
+                                        sb.append("\n× Extracción cancelada por el usuario.\n")
                                         break
                                     } else if (respuesta == RespuestaPassword.Omitir) {
                                         sb.append("— Omitido: ${f.name}\n")
@@ -693,14 +693,14 @@ class MainActivity : AppCompatActivity() {
                             if (resultado.archivos.isNotEmpty()) {
                                 extraidos += resultado.archivos.size
                                 sb.append("✓ Extraído: ${f.name} (${resultado.archivos.size} archivo(s))\n")
-                                sb.append("  📁 ${normalizarRuta(carpetaDestino.absolutePath)}\n")
+                                sb.append("  ↳ ${normalizarRuta(carpetaDestino.absolutePath)}\n")
 
                                 if (base.isNotEmpty()) {
                                     for (ex in resultado.archivos) {
                                         val res = FileTools.renombrarExtraido(ex, base)
                                         if (res.name != ex.name) {
                                             renombrados++
-                                            sb.append("  ✎ ${ex.name} → ${res.name}\n")
+                                            sb.append("  ▸ ${ex.name} → ${res.name}\n")
                                         }
                                     }
                                 }
@@ -708,7 +708,7 @@ class MainActivity : AppCompatActivity() {
                                 if (eliminarOriginal && f.exists()) {
                                     if (f.delete()) {
                                         eliminados++
-                                        sb.append("  🗑 Original eliminado: ${f.name}\n")
+                                        sb.append("  × Original eliminado: ${f.name}\n")
                                     }
                                 }
 
@@ -716,7 +716,7 @@ class MainActivity : AppCompatActivity() {
                                     quitarItemDeLista(f)
                                 }
                             } else if (!resultado.requierePassword) {
-                                sb.append("✗ ${f.name}: ${resultado.error ?: "No se pudo extraer"}\n")
+                                sb.append("× ${f.name}: ${resultado.error ?: "No se pudo extraer"}\n")
                             }
                         }
 
@@ -725,7 +725,7 @@ class MainActivity : AppCompatActivity() {
                                 barraProgresoExtraccion.progress = 100
                                 tvProgresoExtraccion.text = "✓ Completado · 100%"
                             } else {
-                                tvProgresoExtraccion.text = "✗ Cancelado"
+                                tvProgresoExtraccion.text = "× Cancelado"
                             }
 
                             val extraMsg = if (eliminados > 0) ", $eliminados eliminado(s)" else ""
@@ -742,11 +742,11 @@ class MainActivity : AppCompatActivity() {
                     }
                     val mb = etTamanoMB.text.toString().toLongOrNull() ?: 1024L
                     val salida = File(archivoPartir.parentFile, "winrar - partes/Partes de ${archivoPartir.name}")
-                    tvLog.text = "✂ Partiendo ${archivoPartir.name} en partes de ${mb}MB..."
+                    tvLog.text = "Partiendo ${archivoPartir.name} en partes de ${mb}MB..."
                     lifecycleScope.launch(Dispatchers.IO) {
                         val partes = FileTools.partirArchivo(archivoPartir, salida, mb)
                         withContext(Dispatchers.Main) {
-                            tvLog.text = "✓ ${partes.size} partes creadas en:\n📁 ${normalizarRuta(salida.absolutePath)}"
+                            tvLog.text = "✓ ${partes.size} partes creadas en:\n↳ ${normalizarRuta(salida.absolutePath)}"
                         }
                     }
                 }
@@ -756,7 +756,7 @@ class MainActivity : AppCompatActivity() {
                         file.exists() && file.isDirectory -> file.listFiles()?.toList() ?: emptyList()
                         file.exists() && file.isFile -> listOf(file)
                         else -> {
-                            tvLog.text = "✗ No existe la ruta: $ruta"
+                            tvLog.text = "× No existe la ruta: $ruta"
                             return@setOnClickListener
                         }
                     }
@@ -766,7 +766,7 @@ class MainActivity : AppCompatActivity() {
                     tvLog.text = if (videos.isEmpty()) {
                         "Sin videos en $ruta"
                     } else {
-                        "🎬 Videos encontrados (${videos.size}):\n" + videos.joinToString("\n") { "• ${it.name}" }
+                        "Videos encontrados (${videos.size}):\n" + videos.joinToString("\n") { "▸ ${it.name}" }
                     }
                 }
             }
@@ -781,14 +781,14 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val borrar = cbBorrarPartes.isChecked
-            tvLog.text = "🔗 Uniendo partes de ${file.name}..."
+            tvLog.text = "Uniendo partes de ${file.name}..."
             lifecycleScope.launch(Dispatchers.IO) {
                 val unido = FileTools.unirPartes(file, borrar)
                 withContext(Dispatchers.Main) {
                     tvLog.text = if (unido != null) {
-                        "✓ Archivo unido:\n📁 ${normalizarRuta(unido.absolutePath)}"
+                        "✓ Archivo unido:\n↳ ${normalizarRuta(unido.absolutePath)}"
                     } else {
-                        "✗ No se pudieron unir las partes."
+                        "× No se pudieron unir las partes."
                     }
                 }
             }
@@ -820,7 +820,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val tvTitulo = TextView(this).apply {
-            text = if (soloCarpetas) "📁 Elegir carpeta de destino" else "📦 Explorador de comprimidos"
+            text = if (soloCarpetas) "▤ Elegir carpeta de destino" else "▤ Explorador de comprimidos"
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(colorTextPrimary)
@@ -914,7 +914,7 @@ class MainActivity : AppCompatActivity() {
 
         fun renderizarDir() {
             val rutaLimpia = normalizarRuta(dirActual.absolutePath)
-            tvRutaExp.text = "📍 $rutaLimpia"
+            tvRutaExp.text = "▸ $rutaLimpia"
             listaContainer.removeAllViews()
 
             val elementos = dirActual.listFiles() ?: emptyArray()
@@ -925,9 +925,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             tvContador.text = if (soloCarpetas) {
-                "📁 ${carpetas.size} subcarpeta(s)"
+                "▤ ${carpetas.size} subcarpeta(s)"
             } else {
-                "📁 ${carpetas.size} carpeta(s)  ·  📦 ${archivos.size} comprimido(s)"
+                "▤ ${carpetas.size} carpeta(s)  ·  ◇ ${archivos.size} comprimido(s)"
             }
 
             for (c in carpetas) {
@@ -951,8 +951,15 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                val tvIcon = TextView(this).apply {
+                    text = "▤"
+                    textSize = 15f
+                    setTextColor(colorAccentBlue)
+                    setPadding(0, 0, 18, 0)
+                }
+
                 val tvNombre = TextView(this).apply {
-                    text = "📁  ${c.name}"
+                    text = c.name
                     textSize = 13.5f
                     setTextColor(colorTextPrimary)
                     setSingleLine(true)
@@ -966,6 +973,7 @@ class MainActivity : AppCompatActivity() {
                     setPadding(12, 0, 0, 0)
                 }
 
+                filaDir.addView(tvIcon)
                 filaDir.addView(tvNombre)
                 filaDir.addView(tvFlecha)
                 listaContainer.addView(filaDir)
@@ -1003,7 +1011,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val tvNombre = TextView(this).apply {
-                    text = "📦  ${a.name}"
+                    text = "◇  ${a.name}"
                     textSize = 12.5f
                     setTextColor(colorTextPrimary)
                     setSingleLine(true)
@@ -1013,7 +1021,7 @@ class MainActivity : AppCompatActivity() {
                     text = "${a.extension.uppercase()}  ·  ${formatearTamano(a.length())}"
                     textSize = 10.5f
                     setTextColor(colorAccentTeal)
-                    setPadding(44, 2, 0, 0)
+                    setPadding(34, 2, 0, 0)
                 }
 
                 info.addView(tvNombre)
@@ -1026,9 +1034,9 @@ class MainActivity : AppCompatActivity() {
             if (carpetas.isEmpty() && archivos.isEmpty()) {
                 listaContainer.addView(TextView(this).apply {
                     text = if (soloCarpetas) {
-                        "📁 No hay subcarpetas aquí.\nPuedes crear una o tocar 'Usar esta carpeta'."
+                        "No hay subcarpetas aquí.\nPuedes crear una o tocar 'Usar esta carpeta'."
                     } else {
-                        "📦 No hay archivos comprimidos en esta carpeta."
+                        "No hay archivos comprimidos en esta carpeta."
                     }
                     textSize = 12f
                     setTextColor(colorTextSecondary)
@@ -1094,12 +1102,12 @@ class MainActivity : AppCompatActivity() {
                 val rutaLimpia = normalizarRuta(dirActual.absolutePath)
                 if (soloCarpetas) {
                     destinoPersonalizado = rutaLimpia
-                    tvDestinoPersonalizado.text = "📁 $rutaLimpia"
-                    tvLog.text = "✓ Destino guardado:\n📁 $rutaLimpia"
+                    tvDestinoPersonalizado.text = "↳ $rutaLimpia"
+                    tvLog.text = "✓ Destino guardado:\n↳ $rutaLimpia"
                 } else {
                     ultimaCarpetaNavegada = rutaLimpia
                     etRuta.setText(rutaLimpia)
-                    tvRutaActual.text = "📍 $rutaLimpia"
+                    tvRutaActual.text = "▸ $rutaLimpia"
                     guardarRutaEnHistorial(rutaLimpia)
 
                     val aAgregar = if (marcadosEnExplorador.isNotEmpty()) {
@@ -1117,7 +1125,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     actualizarVisibilidadLista()
-                    tvLog.text = "✓ Agregados $nuevos archivo(s) desde:\n📁 $rutaLimpia"
+                    tvLog.text = "✓ Agregados $nuevos archivo(s) desde:\n↳ $rutaLimpia"
                 }
                 dialog.dismiss()
             }
@@ -1145,7 +1153,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         card.addView(TextView(this).apply {
-            text = "📁 Nueva carpeta"
+            text = "＋ Nueva carpeta"
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(colorTextPrimary)
@@ -1255,7 +1263,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         card.addView(TextView(this).apply {
-            text = "★ Carpetas guardadas"
+            text = "∗ Carpetas guardadas"
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(colorTextPrimary)
@@ -1273,7 +1281,7 @@ class MainActivity : AppCompatActivity() {
 
         for (r in rutas) {
             val item = TextView(this).apply {
-                text = "📁  $r"
+                text = "▤  $r"
                 textSize = 12.5f
                 setTextColor(colorAccentTeal)
                 background = GradientDrawable().apply {
@@ -1289,8 +1297,8 @@ class MainActivity : AppCompatActivity() {
                 ).apply { bottomMargin = 10 }
                 setOnClickListener {
                     destinoPersonalizado = r
-                    tvDestinoPersonalizado.text = "📁 $r"
-                    tvLog.text = "✓ Destino seleccionado:\n📁 $r"
+                    tvDestinoPersonalizado.text = "↳ $r"
+                    tvLog.text = "✓ Destino seleccionado:\n↳ $r"
                     dialog.dismiss()
                 }
             }
@@ -1474,14 +1482,14 @@ class MainActivity : AppCompatActivity() {
             }
 
             card.addView(TextView(this@MainActivity).apply {
-                text = "🔒 Archivo protegido"
+                text = "Archivo protegido"
                 textSize = 18f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(colorTextPrimary)
             })
 
             card.addView(TextView(this@MainActivity).apply {
-                text = "Ingrese la contraseña para:\n📦 $nombreArchivo"
+                text = "Ingrese la contraseña para:\n◇ $nombreArchivo"
                 textSize = 12.5f
                 setTextColor(colorTextSecondary)
                 setPadding(0, 8, 0, 22)
@@ -1502,7 +1510,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             val cbVerPassword = CheckBox(this@MainActivity).apply {
-                text = "👁 Ver contraseña"
+                text = "Ver contraseña"
                 textSize = 12.5f
                 setTextColor(colorTextSecondary)
                 buttonTintList = ColorStateList.valueOf(colorAccentTeal)
@@ -1637,7 +1645,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val tv = TextView(this).apply {
-            text = "📦 ${archivo.name}"
+            text = "◇  ${archivo.name}"
             setTextColor(colorTextPrimary)
             textSize = 11.5f
             setSingleLine(true)
