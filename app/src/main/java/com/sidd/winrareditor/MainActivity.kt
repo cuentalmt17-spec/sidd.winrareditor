@@ -60,17 +60,18 @@ class MainActivity : AppCompatActivity() {
     private var tabActual = 0
     private val extsComprimidos = setOf("rar", "zip", "7z", "tar", "gz", "bz2", "xz", "cab", "iso", "001", "exe")
 
-    // Preferencias para recordar rutas y carpetas guardadas
     private val prefs by lazy { getSharedPreferences("sidd_winrar_prefs", Context.MODE_PRIVATE) }
+
     private var ultimaCarpetaNavegada: String
-        get() = prefs.getString("ultima_carpeta", "/sdcard/Download") ?: "/sdcard/Download"
-        set(value) = prefs.edit().putString("ultima_carpeta", value).apply()
+        get() = normalizarRuta(prefs.getString("ultima_carpeta", "/sdcard/Download") ?: "/sdcard/Download")
+        set(value) = prefs.edit().putString("ultima_carpeta", normalizarRuta(value)).apply()
 
     private var destinoPersonalizado: String
-        get() = prefs.getString("destino_personalizado", "/sdcard/Download") ?: "/sdcard/Download"
+        get() = normalizarRuta(prefs.getString("destino_personalizado", "/sdcard/Download") ?: "/sdcard/Download")
         set(value) {
-            prefs.edit().putString("destino_personalizado", value).apply()
-            guardarRutaEnHistorial(value)
+            val limpia = normalizarRuta(value)
+            prefs.edit().putString("destino_personalizado", limpia).apply()
+            guardarRutaEnHistorial(limpia)
         }
 
     // 0 = Propia carpeta, 1 = Misma carpeta, 2 = Destino personalizado
@@ -86,23 +87,11 @@ class MainActivity : AppCompatActivity() {
     private val colorGlassFill = Color.parseColor("#331E293B")
     private val colorGlassInput = Color.parseColor("#4D0F172A")
     private val colorGlassStroke = Color.parseColor("#3394A3B8")
+    private val colorDialogBg = Color.parseColor("#EE0B1220")
     private val colorAccentBlue = Color.parseColor("#38BDF8")
     private val colorAccentTeal = Color.parseColor("#2DD4BF")
     private val colorTextPrimary = Color.parseColor("#F1F5F9")
     private val colorTextSecondary = Color.parseColor("#94A3B8")
-
-    private val pickDestinoSistema = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        uri?.let {
-            val ruta = resolverRutaDesdeUri(it)
-            if (ruta != null) {
-                destinoPersonalizado = ruta
-                tvDestinoPersonalizado.text = "Destino: $ruta"
-                tvLog.text = "Carpeta de destino guardada:\n$ruta"
-            }
-        }
-    }
 
     private val pickFilesSistema = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -113,8 +102,8 @@ class MainActivity : AppCompatActivity() {
             for (uri in uris) {
                 val ruta = resolverRutaDesdeArchivoUri(uri)
                 if (ruta != null) {
-                    val f = File(ruta)
-                    if (archivosSeleccionados.none { it.file.absolutePath == f.absolutePath }) {
+                    val f = File(normalizarRuta(ruta))
+                    if (archivosSeleccionados.none { normalizarRuta(it.file.absolutePath) == normalizarRuta(f.absolutePath) }) {
                         if (primero == null) primero = f
                         agregarItemArchivoUI(f)
                         agregados++
@@ -122,11 +111,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             primero?.let {
-                etRuta.setText(it.absolutePath)
-                tvRutaActual.text = it.parent ?: it.absolutePath
-                it.parent?.let { p -> ultimaCarpetaNavegada = p }
+                val parent = normalizarRuta(it.parent ?: it.absolutePath)
+                etRuta.setText(normalizarRuta(it.absolutePath))
+                tvRutaActual.text = parent
+                ultimaCarpetaNavegada = parent
             }
-            scrollArchivos.visibility = if (archivosSeleccionados.isNotEmpty()) View.VISIBLE else View.GONE
+            actualizarVisibilidadLista()
             tvLog.text = "Se agregaron $agregados archivo(s). Total en lista: ${archivosSeleccionados.size}."
         }
     }
@@ -135,14 +125,19 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         pedirPermisoAlmacenamiento()
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val rootOuter = ScrollView(this).apply {
+            isFillViewport = true
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(Color.parseColor("#0A111D"), colorBgDark, Color.parseColor("#04070B"))
             )
-            setPadding(42, 54, 42, 32)
         }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 52, 40, 40)
+        }
+        rootOuter.addView(root)
 
         // Encabezado
         val headerRow = LinearLayout(this).apply {
@@ -212,7 +207,7 @@ class MainActivity : AppCompatActivity() {
         // Tarjeta de ubicación y explorador propio
         val cardUbicacion = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = crearFondoGlass(32f)
+            background = crearFondoGlass(30f)
             setPadding(26, 22, 26, 22)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -238,7 +233,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 archivosSeleccionados.clear()
                 contenedorArchivos.removeAllViews()
-                scrollArchivos.visibility = View.GONE
+                actualizarVisibilidadLista()
                 tvLog.text = "Lista limpiada."
             }
         })
@@ -263,7 +258,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 12 }
+            ).apply { bottomMargin = 14 }
         }
         cardUbicacion.addView(etRuta)
 
@@ -278,7 +273,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12.5f
             setTextColor(colorTextPrimary)
             background = crearFondoGlass(20f, Color.parseColor("#4D38BDF8"))
-            layoutParams = LinearLayout.LayoutParams(0, 100, 1f).apply { marginEnd = 8 }
+            layoutParams = LinearLayout.LayoutParams(0, 96, 1f).apply { marginEnd = 8 }
             setOnClickListener {
                 abrirExploradorPropio(File(ultimaCarpetaNavegada), soloCarpetas = false)
             }
@@ -290,7 +285,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12.5f
             setTextColor(colorTextPrimary)
             background = crearFondoGlass(20f, Color.parseColor("#402DD4BF"))
-            layoutParams = LinearLayout.LayoutParams(0, 100, 1f).apply { marginStart = 8 }
+            layoutParams = LinearLayout.LayoutParams(0, 96, 1f).apply { marginStart = 8 }
             setOnClickListener { pickFilesSistema.launch(arrayOf("*/*")) }
         }
 
@@ -298,24 +293,26 @@ class MainActivity : AppCompatActivity() {
         filaBotones.addView(btnSistema)
         cardUbicacion.addView(filaBotones)
 
+        // Lista dinámica (se ajusta al contenido sin dejar hueco vacío)
         contenedorArchivos = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
         scrollArchivos = ScrollView(this).apply {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 210
-            ).apply { topMargin = 12 }
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 14 }
             addView(contenedorArchivos)
         }
         cardUbicacion.addView(scrollArchivos)
         root.addView(cardUbicacion)
 
-        // Tarjeta de opciones de destino al extraer
+        // Tarjeta de opciones de destino
         layoutDestino = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = crearFondoGlass(26f)
-            setPadding(24, 16, 24, 16)
+            setPadding(24, 18, 24, 18)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -327,7 +324,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 9.5f
             setTextColor(colorTextSecondary)
             letterSpacing = 0.14f
-            setPadding(0, 0, 0, 6)
+            setPadding(0, 0, 0, 8)
         })
 
         rgDestino = RadioGroup(this).apply {
@@ -368,7 +365,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = if (modoDestino == 2) View.VISIBLE else View.GONE
-            setPadding(0, 8, 0, 0)
+            setPadding(0, 12, 0, 0)
         }
 
         tvDestinoPersonalizado = TextView(this).apply {
@@ -385,7 +382,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 11f
             setTextColor(colorTextPrimary)
             background = crearFondoGlass(16f, Color.parseColor("#4D38BDF8"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 76).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 74).apply {
                 marginStart = 8
             }
             setPadding(20, 0, 20, 0)
@@ -400,7 +397,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 11f
             setTextColor(colorAccentTeal)
             background = crearFondoGlass(16f, Color.parseColor("#402DD4BF"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 76).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 74).apply {
                 marginStart = 6
             }
             setPadding(18, 0, 18, 0)
@@ -448,7 +445,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 8 }
+            ).apply { bottomMargin = 10 }
         }
         root.addView(etNombreBase)
 
@@ -458,7 +455,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(colorTextSecondary)
             buttonTintList = ColorStateList.valueOf(colorAccentBlue)
-            setPadding(6, 0, 0, 10)
+            setPadding(6, 0, 0, 14)
         }
         root.addView(cbEliminarAlExtraer)
 
@@ -484,7 +481,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(colorTextPrimary)
             visibility = View.GONE
             buttonTintList = ColorStateList.valueOf(colorAccentBlue)
-            setPadding(6, 0, 0, 10)
+            setPadding(6, 0, 0, 14)
         }
         root.addView(cbBorrarPartes)
 
@@ -498,7 +495,7 @@ class MainActivity : AppCompatActivity() {
             background = crearBotonPrincipal(24f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 114
-            ).apply { bottomMargin = 12 }
+            ).apply { bottomMargin = 16 }
         }
         root.addView(btnAccion)
 
@@ -510,7 +507,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 102
-            ).apply { bottomMargin = 12 }
+            ).apply { bottomMargin = 16 }
         }
         root.addView(btnUnir)
 
@@ -518,19 +515,19 @@ class MainActivity : AppCompatActivity() {
         layoutProgresoExtraccion = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            background = crearFondoGlass(20f, Color.parseColor("#4038BDF8"))
-            setPadding(22, 14, 22, 14)
+            background = crearFondoGlass(22f, Color.parseColor("#4038BDF8"))
+            setPadding(24, 18, 24, 18)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 12 }
+            ).apply { bottomMargin = 14 }
         }
         tvProgresoExtraccion = TextView(this).apply {
             text = "Extrayendo... 0%"
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
             setTextColor(colorAccentTeal)
-            setPadding(0, 0, 0, 8)
+            setPadding(0, 0, 0, 10)
         }
         barraProgresoExtraccion = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -546,21 +543,25 @@ class MainActivity : AppCompatActivity() {
         root.addView(layoutProgresoExtraccion)
 
         // Consola minimalista
-        val scrollLog = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            )
+        val cardLog = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             background = crearFondoGlass(26f)
+            setPadding(26, 22, 26, 22)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 16 }
         }
         tvLog = TextView(this).apply {
             text = "Listo. Usa 'Explorar (filtro)' para ver solo archivos comprimidos."
             setTextColor(colorTextSecondary)
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
-            setPadding(24, 20, 24, 20)
+            setLineSpacing(6f, 1f)
+            minHeight = 160
         }
-        scrollLog.addView(tvLog)
-        root.addView(scrollLog)
+        cardLog.addView(tvLog)
+        root.addView(cardLog)
 
         tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) {
@@ -600,7 +601,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         btnAccion.setOnClickListener {
-            val ruta = etRuta.text.toString().trim()
+            val ruta = normalizarRuta(etRuta.text.toString().trim())
             val file = File(ruta)
             val marcados = archivosSeleccionados.filter { it.checkBox.isChecked }.map { it.file }
 
@@ -642,7 +643,6 @@ class MainActivity : AppCompatActivity() {
                             if (cancelado) break
                             val numeroActual = idx + 1
 
-                            // Calcular carpeta destino según la opción elegida
                             val carpetaDestino = when (modoDestino) {
                                 1 -> f.parentFile ?: File(destinoPersonalizado)
                                 2 -> File(destinoPersonalizado)
@@ -666,7 +666,10 @@ class MainActivity : AppCompatActivity() {
                             if (resultado.requierePassword) {
                                 var intentos = 0
                                 while (resultado.requierePassword && intentos < 3) {
-                                    val respuesta = pedirPasswordDialog(f.name)
+                                    val respuesta = pedirPasswordDialog(
+                                        nombreArchivo = f.name,
+                                        mostrarAplicarTodos = totalArchivos > 1
+                                    )
                                     if (respuesta == RespuestaPassword.Cancelar) {
                                         cancelado = true
                                         sb.append("\n[!] Extracción cancelada por el usuario.\n")
@@ -690,7 +693,7 @@ class MainActivity : AppCompatActivity() {
                             if (resultado.archivos.isNotEmpty()) {
                                 extraidos += resultado.archivos.size
                                 sb.append("[✓] Extraído: ${f.name} (${resultado.archivos.size} archivo(s))\n")
-                                sb.append("    -> ${carpetaDestino.absolutePath}\n")
+                                sb.append("    -> ${normalizarRuta(carpetaDestino.absolutePath)}\n")
 
                                 if (base.isNotEmpty()) {
                                     for (ex in resultado.archivos) {
@@ -743,7 +746,7 @@ class MainActivity : AppCompatActivity() {
                     lifecycleScope.launch(Dispatchers.IO) {
                         val partes = FileTools.partirArchivo(archivoPartir, salida, mb)
                         withContext(Dispatchers.Main) {
-                            tvLog.text = "[✓] ${partes.size} partes creadas en:\n${salida.absolutePath}"
+                            tvLog.text = "[✓] ${partes.size} partes creadas en:\n${normalizarRuta(salida.absolutePath)}"
                         }
                     }
                 }
@@ -771,7 +774,7 @@ class MainActivity : AppCompatActivity() {
 
         btnUnir.setOnClickListener {
             val file = archivosSeleccionados.firstOrNull { it.checkBox.isChecked }?.file
-                ?: File(etRuta.text.toString().trim())
+                ?: File(normalizarRuta(etRuta.text.toString().trim()))
 
             if (!file.exists() || !file.isFile) {
                 tvLog.text = "Selecciona la primera parte (.part.00 o .001)."
@@ -783,7 +786,7 @@ class MainActivity : AppCompatActivity() {
                 val unido = FileTools.unirPartes(file, borrar)
                 withContext(Dispatchers.Main) {
                     tvLog.text = if (unido != null) {
-                        "[✓] Archivo unido:\n${unido.absolutePath}"
+                        "[✓] Archivo unido:\n${normalizarRuta(unido.absolutePath)}"
                     } else {
                         "[-] No se pudieron unir las partes."
                     }
@@ -791,37 +794,53 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        setContentView(root)
+        setContentView(rootOuter)
     }
 
-    // Explorador propio filtrado (solo carpetas y archivos comprimidos)
+    // Normaliza rutas para evitar duplicados como /sdcard/sdcard/... o mezcla con /storage/emulated/0
+    private fun normalizarRuta(ruta: String): String {
+        var r = ruta.trim().replace("//", "/")
+        if (r.startsWith("/storage/emulated/0")) {
+            r = r.replaceFirst("/storage/emulated/0", "/sdcard")
+        }
+        while (r.startsWith("/sdcard/sdcard")) {
+            r = r.replaceFirst("/sdcard/sdcard", "/sdcard")
+        }
+        return if (r.length > 1 && r.endsWith("/")) r.dropLast(1) else r
+    }
+
+    // Explorador propio filtrado y rediseñado
     private fun abrirExploradorPropio(carpetaInicial: File, soloCarpetas: Boolean) {
-        var dirActual = if (carpetaInicial.exists() && carpetaInicial.isDirectory) carpetaInicial else File("/sdcard")
+        val inicio = File(normalizarRuta(carpetaInicial.absolutePath))
+        var dirActual = if (inicio.exists() && inicio.isDirectory) inicio else File("/sdcard")
         val marcadosEnExplorador = mutableSetOf<File>()
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 34f
-                setColor(Color.parseColor("#EC0B1220"))
-                setStroke(2, Color.parseColor("#4D38BDF8"))
-            }
-            setPadding(36, 32, 36, 28)
+            background = crearFondoDialog()
+            setPadding(36, 34, 36, 30)
         }
 
         val tvTitulo = TextView(this).apply {
-            text = if (soloCarpetas) "Elegir carpeta de destino" else "Explorador (solo comprimidos)"
-            textSize = 16f
+            text = if (soloCarpetas) "Elegir carpeta de destino" else "Explorador de comprimidos"
+            textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(colorTextPrimary)
         }
 
         val tvRutaExp = TextView(this).apply {
-            text = dirActual.absolutePath
+            text = normalizarRuta(dirActual.absolutePath)
             textSize = 11.5f
             setTextColor(colorAccentBlue)
-            setPadding(0, 6, 0, 14)
+            background = crearFondoInput(14f)
+            setPadding(18, 12, 18, 12)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 12
+                bottomMargin = 14
+            }
         }
 
         val filaNav = LinearLayout(this).apply {
@@ -830,24 +849,24 @@ class MainActivity : AppCompatActivity() {
         }
 
         val btnSubir = Button(this).apply {
-            text = "Subir"
+            text = "← Subir"
             isAllCaps = false
-            textSize = 11.5f
+            textSize = 12f
             setTextColor(colorTextPrimary)
-            background = crearFondoGlass(16f, Color.parseColor("#4094A3B8"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 76).apply {
+            background = crearFondoGlass(16f, Color.parseColor("#4D94A3B8"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 78).apply {
                 marginEnd = 10
             }
             setPadding(24, 0, 24, 0)
         }
 
         val btnNuevaCarpeta = Button(this).apply {
-            text = "Nueva carpeta"
+            text = "+ Nueva carpeta"
             isAllCaps = false
-            textSize = 11.5f
+            textSize = 12f
             setTextColor(colorAccentTeal)
-            background = crearFondoGlass(16f, Color.parseColor("#402DD4BF"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 76)
+            background = crearFondoGlass(16f, Color.parseColor("#4D2DD4BF"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 78)
             setPadding(24, 0, 24, 0)
             visibility = if (soloCarpetas) View.VISIBLE else View.GONE
         }
@@ -862,12 +881,13 @@ class MainActivity : AppCompatActivity() {
         val scrollExp = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 620
-            ).apply { bottomMargin = 16 }
+            ).apply { bottomMargin = 18 }
             addView(listaContainer)
         }
 
         fun renderizarDir() {
-            tvRutaExp.text = dirActual.absolutePath
+            val rutaLimpia = normalizarRuta(dirActual.absolutePath)
+            tvRutaExp.text = rutaLimpia
             listaContainer.removeAllViews()
 
             val elementos = dirActual.listFiles() ?: emptyArray()
@@ -879,7 +899,7 @@ class MainActivity : AppCompatActivity() {
 
             for (c in carpetas) {
                 val item = TextView(this).apply {
-                    text = "[DIR]  ${c.name}"
+                    text = "DIR  ·  ${c.name}"
                     textSize = 13f
                     setTextColor(colorAccentBlue)
                     background = crearFondoInput(16f)
@@ -928,10 +948,10 @@ class MainActivity : AppCompatActivity() {
 
             if (carpetas.isEmpty() && archivos.isEmpty()) {
                 listaContainer.addView(TextView(this).apply {
-                    text = if (soloCarpetas) "Sin subcarpetas aquí." else "Sin archivos comprimidos en esta carpeta."
+                    text = if (soloCarpetas) "Sin subcarpetas aquí. Puedes crear una o usar esta." else "Sin archivos comprimidos en esta carpeta."
                     textSize = 12f
                     setTextColor(colorTextSecondary)
-                    setPadding(12, 24, 12, 24)
+                    setPadding(12, 28, 12, 28)
                 })
             }
         }
@@ -944,28 +964,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Cartel "Nueva carpeta" con estética cristal oscuro
         btnNuevaCarpeta.setOnClickListener {
-            val etNom = EditText(this).apply {
-                hint = "Nombre de carpeta"
-                setTextColor(colorTextPrimary)
-                setHintTextColor(colorTextSecondary)
-                setPadding(24, 18, 24, 18)
+            mostrarDialogoNuevaCarpeta(dirActual) { nueva ->
+                dirActual = nueva
+                renderizarDir()
             }
-            AlertDialog.Builder(this)
-                .setTitle("Nueva carpeta")
-                .setView(etNom)
-                .setPositiveButton("Crear") { _, _ ->
-                    val nombre = etNom.text.toString().trim()
-                    if (nombre.isNotEmpty()) {
-                        val nueva = File(dirActual, nombre)
-                        if (nueva.mkdirs() || nueva.exists()) {
-                            dirActual = nueva
-                            renderizarDir()
-                        }
-                    }
-                }
-                .setNegativeButton("Cancelar", null)
-                .show()
         }
 
         val dialog = AlertDialog.Builder(this)
@@ -984,7 +988,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12.5f
             setTextColor(colorTextSecondary)
             background = crearFondoGlass(18f, Color.parseColor("#3394A3B8"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 92).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 90).apply {
                 marginEnd = 10
             }
             setPadding(26, 0, 26, 0)
@@ -998,18 +1002,19 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(colorTextPrimary)
             background = crearBotonPrincipal(18f)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 92)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 90)
             setPadding(28, 0, 28, 0)
             setOnClickListener {
+                val rutaLimpia = normalizarRuta(dirActual.absolutePath)
                 if (soloCarpetas) {
-                    destinoPersonalizado = dirActual.absolutePath
-                    tvDestinoPersonalizado.text = "Destino: ${dirActual.absolutePath}"
-                    tvLog.text = "Destino guardado:\n${dirActual.absolutePath}"
+                    destinoPersonalizado = rutaLimpia
+                    tvDestinoPersonalizado.text = "Destino: $rutaLimpia"
+                    tvLog.text = "Destino guardado:\n$rutaLimpia"
                 } else {
-                    ultimaCarpetaNavegada = dirActual.absolutePath
-                    etRuta.setText(dirActual.absolutePath)
-                    tvRutaActual.text = dirActual.absolutePath
-                    guardarRutaEnHistorial(dirActual.absolutePath)
+                    ultimaCarpetaNavegada = rutaLimpia
+                    etRuta.setText(rutaLimpia)
+                    tvRutaActual.text = rutaLimpia
+                    guardarRutaEnHistorial(rutaLimpia)
 
                     val aAgregar = if (marcadosEnExplorador.isNotEmpty()) {
                         marcadosEnExplorador.toList()
@@ -1019,13 +1024,14 @@ class MainActivity : AppCompatActivity() {
 
                     var nuevos = 0
                     for (f in aAgregar) {
-                        if (archivosSeleccionados.none { it.file.absolutePath == f.absolutePath }) {
-                            agregarItemArchivoUI(f)
+                        val norm = normalizarRuta(f.absolutePath)
+                        if (archivosSeleccionados.none { normalizarRuta(it.file.absolutePath) == norm }) {
+                            agregarItemArchivoUI(File(norm))
                             nuevos++
                         }
                     }
-                    scrollArchivos.visibility = if (archivosSeleccionados.isNotEmpty()) View.VISIBLE else View.GONE
-                    tvLog.text = "Agregados $nuevos archivo(s) desde:\n${dirActual.absolutePath}"
+                    actualizarVisibilidadLista()
+                    tvLog.text = "Agregados $nuevos archivo(s) desde:\n$rutaLimpia"
                 }
                 dialog.dismiss()
             }
@@ -1044,11 +1050,91 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun mostrarDialogoNuevaCarpeta(dirActual: File, onCreada: (File) -> Unit) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = crearFondoDialog()
+            setPadding(44, 38, 44, 32)
+        }
+
+        card.addView(TextView(this).apply {
+            text = "Nueva carpeta"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(colorTextPrimary)
+            setPadding(0, 0, 0, 18)
+        })
+
+        val etNom = EditText(this).apply {
+            hint = "Nombre de carpeta"
+            setTextColor(colorTextPrimary)
+            setHintTextColor(colorTextSecondary)
+            textSize = 13.5f
+            background = crearFondoInput(18f)
+            setPadding(24, 18, 24, 18)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 22 }
+        }
+        card.addView(etNom)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(card)
+            .create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val fila = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+
+        val btnCancelar = Button(this).apply {
+            text = "Cancelar"
+            isAllCaps = false
+            textSize = 12.5f
+            setTextColor(colorTextSecondary)
+            background = crearFondoGlass(16f, Color.parseColor("#3394A3B8"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 86).apply {
+                marginEnd = 10
+            }
+            setPadding(24, 0, 24, 0)
+            setOnClickListener { dialog.dismiss() }
+        }
+
+        val btnCrear = Button(this).apply {
+            text = "Crear"
+            isAllCaps = false
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(colorTextPrimary)
+            background = crearBotonPrincipal(16f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 86)
+            setPadding(28, 0, 28, 0)
+            setOnClickListener {
+                val nombre = etNom.text.toString().trim()
+                if (nombre.isNotEmpty()) {
+                    val nueva = File(dirActual, nombre)
+                    if (nueva.mkdirs() || nueva.exists()) {
+                        onCreada(nueva)
+                    }
+                }
+                dialog.dismiss()
+            }
+        }
+
+        fila.addView(btnCancelar)
+        fila.addView(btnCrear)
+        card.addView(fila)
+        dialog.show()
+    }
+
     private fun guardarRutaEnHistorial(ruta: String) {
+        val limpia = normalizarRuta(ruta)
         val lista = obtenerHistorialDestinos().toMutableList()
-        lista.remove(ruta)
-        lista.add(0, ruta)
-        val recortada = lista.take(12)
+        lista.removeAll { it.equals(limpia, ignoreCase = true) }
+        lista.add(0, limpia)
+        val recortada = lista.take(10)
         val json = JSONArray(recortada).toString()
         prefs.edit().putString("historial_rutas", json).apply()
     }
@@ -1057,28 +1143,96 @@ class MainActivity : AppCompatActivity() {
         val raw = prefs.getString("historial_rutas", "[]") ?: "[]"
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { arr.optString(it) }.filter { it.isNotBlank() }
+            val vistas = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) {
+                val r = normalizarRuta(arr.optString(i))
+                if (r.isNotBlank()) vistas.add(r)
+            }
+            vistas.toList()
         } catch (_: Exception) {
             emptyList()
         }
     }
 
+    // Cartel "Carpetas guardadas" con estética cristal oscuro
     private fun mostrarHistorialDestinos() {
         val rutas = obtenerHistorialDestinos()
         if (rutas.isEmpty()) {
             Toast.makeText(this, "Aún no hay carpetas guardadas.", Toast.LENGTH_SHORT).show()
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle("Carpetas guardadas")
-            .setItems(rutas.toTypedArray()) { _, which ->
-                val elegida = rutas[which]
-                destinoPersonalizado = elegida
-                tvDestinoPersonalizado.text = "Destino: $elegida"
-                tvLog.text = "Destino seleccionado:\n$elegida"
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = crearFondoDialog()
+            setPadding(36, 34, 36, 28)
+        }
+
+        card.addView(TextView(this).apply {
+            text = "Carpetas guardadas"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(colorTextPrimary)
+            setPadding(0, 0, 0, 18)
+        })
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(card)
+            .create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val listaLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        for (r in rutas) {
+            val item = TextView(this).apply {
+                text = r
+                textSize = 12.5f
+                setTextColor(colorAccentTeal)
+                background = crearFondoInput(16f)
+                setPadding(22, 18, 22, 18)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 10 }
+                setOnClickListener {
+                    destinoPersonalizado = r
+                    tvDestinoPersonalizado.text = "Destino: $r"
+                    tvLog.text = "Destino seleccionado:\n$r"
+                    dialog.dismiss()
+                }
             }
-            .setNegativeButton("Cerrar", null)
-            .show()
+            listaLayout.addView(item)
+        }
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 14 }
+            addView(listaLayout)
+        }
+        card.addView(scroll)
+
+        val filaPie = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val btnCerrar = Button(this).apply {
+            text = "Cerrar"
+            isAllCaps = false
+            textSize = 12.5f
+            setTextColor(colorTextSecondary)
+            background = crearFondoGlass(16f, Color.parseColor("#3394A3B8"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 86)
+            setPadding(28, 0, 28, 0)
+            setOnClickListener { dialog.dismiss() }
+        }
+        filaPie.addView(btnCerrar)
+        card.addView(filaPie)
+
+        dialog.show()
     }
 
     private sealed class RespuestaPassword {
@@ -1135,7 +1289,6 @@ class MainActivity : AppCompatActivity() {
             inArchive = abrirArchivoConFormatos(inStream, archivo, password)
 
             val totalItems = inArchive.numberOfItems
-            // Calcular tamaño total real en bytes para progreso fluido (1%, 14%, 38%...)
             var totalBytes = 0L
             for (i in 0 until totalItems) {
                 val isFolder = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
@@ -1216,35 +1369,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun pedirPasswordDialog(nombreArchivo: String): RespuestaPassword =
+    private suspend fun pedirPasswordDialog(
+        nombreArchivo: String,
+        mostrarAplicarTodos: Boolean
+    ): RespuestaPassword =
         withContext(Dispatchers.Main) {
             val deferred = CompletableDeferred<RespuestaPassword>()
 
             val card = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 36f
-                    setColor(Color.parseColor("#E60B1220"))
-                    setStroke(2, Color.parseColor("#4D38BDF8"))
-                }
-                setPadding(48, 42, 48, 36)
+                background = crearFondoDialog()
+                setPadding(46, 40, 46, 34)
             }
 
-            val tvTitulo = TextView(this@MainActivity).apply {
+            card.addView(TextView(this@MainActivity).apply {
                 text = "Archivo protegido"
                 textSize = 18f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(colorTextPrimary)
-                letterSpacing = 0.03f
-            }
+            })
 
-            val tvMensaje = TextView(this@MainActivity).apply {
+            card.addView(TextView(this@MainActivity).apply {
                 text = "Ingrese la contraseña para:\n$nombreArchivo"
                 textSize = 12.5f
                 setTextColor(colorTextSecondary)
                 setPadding(0, 8, 0, 22)
-            }
+            })
 
             val input = EditText(this@MainActivity).apply {
                 hint = "Contraseña"
@@ -1252,7 +1402,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(colorTextPrimary)
                 setHintTextColor(colorTextSecondary)
                 textSize = 14f
-                background = crearFondoInput(20f)
+                background = crearFondoInput(18f)
                 setPadding(24, 18, 24, 18)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1281,13 +1431,14 @@ class MainActivity : AppCompatActivity() {
                 textSize = 12.5f
                 setTextColor(colorTextPrimary)
                 buttonTintList = ColorStateList.valueOf(colorAccentBlue)
-                setPadding(0, 4, 0, 18)
+                visibility = if (mostrarAplicarTodos) View.VISIBLE else View.GONE
+                setPadding(0, 4, 0, 14)
             }
 
             val filaBotones = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
-                setPadding(0, 12, 0, 0)
+                setPadding(0, 14, 0, 0)
             }
 
             val dialog = AlertDialog.Builder(this@MainActivity)
@@ -1303,7 +1454,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.parseColor("#F87171"))
                 background = crearFondoGlass(18f, Color.parseColor("#40F87171"))
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 96
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 92
                 ).apply { marginEnd = 10 }
                 setPadding(24, 0, 24, 0)
                 setOnClickListener {
@@ -1319,7 +1470,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(colorTextSecondary)
                 background = crearFondoGlass(18f, Color.parseColor("#3394A3B8"))
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 96
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 92
                 ).apply { marginEnd = 10 }
                 setPadding(24, 0, 24, 0)
                 setOnClickListener {
@@ -1336,12 +1487,17 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(colorTextPrimary)
                 background = crearBotonPrincipal(18f)
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 96
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 92
                 )
                 setPadding(30, 0, 30, 0)
                 setOnClickListener {
                     dialog.dismiss()
-                    deferred.complete(RespuestaPassword.Extraer(input.text.toString(), cbTodos.isChecked))
+                    deferred.complete(
+                        RespuestaPassword.Extraer(
+                            password = input.text.toString(),
+                            aplicarATodos = mostrarAplicarTodos && cbTodos.isChecked
+                        )
+                    )
                 }
             }
 
@@ -1349,8 +1505,6 @@ class MainActivity : AppCompatActivity() {
             filaBotones.addView(btnOmitir)
             filaBotones.addView(btnExtraer)
 
-            card.addView(tvTitulo)
-            card.addView(tvMensaje)
             card.addView(input)
             card.addView(cbVerPassword)
             card.addView(cbTodos)
@@ -1361,12 +1515,17 @@ class MainActivity : AppCompatActivity() {
         }
 
     private fun quitarItemDeLista(archivo: File) {
-        val item = archivosSeleccionados.find { it.file.absolutePath == archivo.absolutePath }
+        val norm = normalizarRuta(archivo.absolutePath)
+        val item = archivosSeleccionados.find { normalizarRuta(it.file.absolutePath) == norm }
         if (item != null) {
             contenedorArchivos.removeView(item.rowView)
             archivosSeleccionados.remove(item)
-            scrollArchivos.visibility = if (archivosSeleccionados.isNotEmpty()) View.VISIBLE else View.GONE
+            actualizarVisibilidadLista()
         }
+    }
+
+    private fun actualizarVisibilidadLista() {
+        scrollArchivos.visibility = if (archivosSeleccionados.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun agregarItemArchivoUI(archivo: File) {
@@ -1400,37 +1559,32 @@ class MainActivity : AppCompatActivity() {
         archivosSeleccionados.add(ItemArchivo(archivo, cb, fila))
     }
 
-    private fun resolverRutaDesdeUri(treeUri: Uri): String? {
-        return try {
-            val docId = DocumentsContract.getTreeDocumentId(treeUri)
-            val split = docId.split(":")
-            if (split.size >= 2 && split[0].equals("primary", ignoreCase = true)) {
-                "${Environment.getExternalStorageDirectory()}/${split[1]}"
-            } else {
-                "/sdcard/${split.lastOrNull() ?: ""}"
-            }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
     private fun resolverRutaDesdeArchivoUri(uri: Uri): String? {
         return try {
             val docId = DocumentsContract.getDocumentId(uri)
             val split = docId.split(":")
             if (split.size >= 2 && split[0].equals("primary", ignoreCase = true)) {
-                return "${Environment.getExternalStorageDirectory()}/${split[1]}"
+                return normalizarRuta("${Environment.getExternalStorageDirectory()}/${split[1]}")
             }
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
                     val nombre = c.getString(0)
                     val enDescargas = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), nombre)
-                    if (enDescargas.exists()) return enDescargas.absolutePath
+                    if (enDescargas.exists()) return normalizarRuta(enDescargas.absolutePath)
                 }
             }
             null
         } catch (e: Exception) {
             null
+        }
+    }
+
+    private fun crearFondoDialog(): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 36f
+            setColor(colorDialogBg)
+            setStroke(2, Color.parseColor("#4D38BDF8"))
         }
     }
 
