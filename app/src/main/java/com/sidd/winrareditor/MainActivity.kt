@@ -29,8 +29,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.tabs.TabLayout
 import com.sidd.winrareditor.ui.Dialogs
-import com.sidd.winrareditor.ui.RespuestaExcepcion
-import com.sidd.winrareditor.ui.RespuestaPassword
+import com.sidd.winrareditor.ui.ExplorerDialog
+import com.sidd.winrareditor.ui.ModoExplorador
 import com.sidd.winrareditor.ui.UiTheme
 import com.sidd.winrareditor.utils.ArchiveExtractor
 import com.sidd.winrareditor.utils.ExtractionController
@@ -72,11 +72,9 @@ class MainActivity : AppCompatActivity() {
     private var tabActual = 0
     private val prefs by lazy { getSharedPreferences("sidd_winrar_prefs", Context.MODE_PRIVATE) }
 
-    // Bloqueo de doble extracción
     @Volatile
     private var extrayendo = false
 
-    // Estado independiente por pestaña (0 = Extraer, 1 = Partir/Unir, 2 = MKV)
     private data class EstadoTab(
         var titulo: String = "Listo",
         var log: String = "",
@@ -144,8 +142,14 @@ class MainActivity : AppCompatActivity() {
                 ultimaCarpetaNavegada = parent
             }
             actualizarVisibilidadLista()
-            actualizarEstadoTab(0, "Listo para extraer", "Se agregaron $agregados archivo(s). Total en lista: ${archivosSeleccionados.size}.")
+            actualizarEstadoTab(tabActual, "Listo", "Se agregaron $agregados archivo(s). Total en lista: ${archivosSeleccionados.size}.")
         }
+    }
+
+    private fun modoExploradorActual(): ModoExplorador = when (tabActual) {
+        1 -> ModoExplorador.PARTES
+        2 -> ModoExplorador.VIDEOS
+        else -> ModoExplorador.COMPRIMIDOS
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -209,7 +213,6 @@ class MainActivity : AppCompatActivity() {
         rootOuter.addView(root)
         frameRoot.addView(rootOuter)
 
-        // Cabecera
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -270,8 +273,8 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 actualizarEstadoTab(tabActual, "Buscando actualización...", "Verificando la última versión disponible.")
                 lifecycleScope.launch {
-                    Updater.checkAndUpdate(this@MainActivity, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME) {
-                        actualizarEstadoTab(tabActual, "Actualizador", it)
+                    Updater.checkAndUpdate(this@MainActivity, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME) { msg: String ->
+                        actualizarEstadoTab(tabActual, "Actualizador", msg)
                     }
                 }
             }
@@ -373,7 +376,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(24, 0, 24, 0)
             UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_folder_minimal, sizeDp = 17, paddingDp = 8)
             setOnClickListener {
-                Dialogs.abrirExplorador(this@MainActivity, File(ultimaCarpetaNavegada), soloCarpetas = false) { dir, sel ->
+                val modo = modoExploradorActual()
+                ExplorerDialog.abrirExplorador(
+                    context = this@MainActivity,
+                    carpetaInicial = File(ultimaCarpetaNavegada),
+                    soloCarpetas = false,
+                    modo = modo
+                ) { dir, sel ->
                     val rutaLimpia = ArchiveExtractor.normalizarRuta(dir.absolutePath)
                     ultimaCarpetaNavegada = rutaLimpia
                     etRuta.setText(rutaLimpia)
@@ -381,7 +390,7 @@ class MainActivity : AppCompatActivity() {
                     guardarRutaEnHistorial(rutaLimpia)
 
                     val aAgregar = sel.ifEmpty {
-                        dir.listFiles()?.filter { it.isFile && it.extension.lowercase() in ArchiveExtractor.extsComprimidos } ?: emptyList()
+                        dir.listFiles()?.filter { it.isFile && ExplorerDialog.coincideConModo(it, modo) } ?: emptyList()
                     }
                     var nuevos = 0
                     for (f in aAgregar) {
@@ -392,7 +401,12 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     actualizarVisibilidadLista()
-                    actualizarEstadoTab(tabActual, "Archivos agregados", "Se sumaron $nuevos archivo(s) desde:\n↳ $rutaLimpia")
+                    val etiqueta = when (modo) {
+                        ModoExplorador.VIDEOS -> "video(s)"
+                        ModoExplorador.PARTES -> "parte(s)/archivo(s)"
+                        ModoExplorador.COMPRIMIDOS -> "archivo(s)"
+                    }
+                    actualizarEstadoTab(tabActual, "Archivos agregados", "Se sumaron $nuevos $etiqueta desde:\n↳ $rutaLimpia")
                 }
             }
         })
@@ -405,7 +419,10 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, 96, 1f).apply { marginStart = 8 }
             setPadding(20, 0, 20, 0)
             UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_archive_minimal, sizeDp = 17, paddingDp = 8)
-            setOnClickListener { pickFilesSistema.launch(arrayOf("*/*")) }
+            setOnClickListener {
+                val mime = if (tabActual == 2) arrayOf("video/*") else arrayOf("*/*")
+                pickFilesSistema.launch(mime)
+            }
         })
         cardUbicacion.addView(filaBotones)
 
@@ -886,7 +903,7 @@ class MainActivity : AppCompatActivity() {
                         return
                     }
                 }
-                val videos = fuente.filter { it.isFile && it.extension.lowercase() in listOf("mkv", "mp4", "avi", "mov") }
+                val videos = fuente.filter { it.isFile && it.extension.lowercase() in ExplorerDialog.extsVideos }
                 if (videos.isEmpty()) {
                     actualizarEstadoTab(2, "Sin videos", "No se encontraron videos en $ruta")
                 } else {
