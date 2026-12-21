@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
     private val estadosPorTab = arrayOf(
         EstadoTab("Listo", "Toca 'Explorar' para seleccionar tus archivos comprimidos."),
         EstadoTab("Partir/Unir", "Selecciona un archivo para partir o la primera parte (.part.00 / .001) para unir."),
-        EstadoTab("MKV", "Selecciona una carpeta o video para analizar.")
+        EstadoTab("MKV", "Selecciona una carpeta o archivo .mkv para analizar.")
     )
 
     private var ultimaCarpetaNavegada: String
@@ -113,8 +113,16 @@ class MainActivity : AppCompatActivity() {
         get() = prefs.getInt("modo_destino", 0)
         set(value) = prefs.edit().putInt("modo_destino", value).apply()
 
-    private data class ItemArchivo(val file: File, val checkBox: CheckBox, val rowView: View)
-    private val archivosSeleccionados = mutableListOf<ItemArchivo>()
+    private data class ItemArchivo(val file: File, val checkBox: CheckBox, var rowView: View? = null)
+
+    // Listas aisladas por pestaña: 0 = Extraer, 1 = Partir/Unir, 2 = MKV
+    private val listasPorTab = arrayOf(
+        mutableListOf<ItemArchivo>(),
+        mutableListOf<ItemArchivo>(),
+        mutableListOf<ItemArchivo>()
+    )
+
+    private fun listaActual(): MutableList<ItemArchivo> = listasPorTab[tabActual.coerceIn(0, 2)]
 
     private val pedirNotificaciones = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -124,14 +132,16 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
+            val tabDestino = tabActual
             var agregados = 0
             var primero: File? = null
             for (uri in uris) {
                 val ruta = ArchiveExtractor.resolverRutaDesdeArchivoUri(this, uri) ?: continue
                 val f = File(ruta)
-                if (archivosSeleccionados.none { ArchiveExtractor.normalizarRuta(it.file.absolutePath) == ruta }) {
+                if (tabDestino == 2 && !f.extension.equals("mkv", ignoreCase = true)) continue
+                if (listasPorTab[tabDestino].none { ArchiveExtractor.normalizarRuta(it.file.absolutePath) == ruta }) {
                     if (primero == null) primero = f
-                    agregarItemArchivoUI(f)
+                    listasPorTab[tabDestino].add(ItemArchivo(f, crearCheckBoxItem(true)))
                     agregados++
                 }
             }
@@ -141,8 +151,8 @@ class MainActivity : AppCompatActivity() {
                 tvRutaActual.text = "▸ $parent"
                 ultimaCarpetaNavegada = parent
             }
-            actualizarVisibilidadLista()
-            actualizarEstadoTab(tabActual, "Listo", "Se agregaron $agregados archivo(s). Total en lista: ${archivosSeleccionados.size}.")
+            renderizarListaTab(tabDestino)
+            actualizarEstadoTab(tabDestino, "Listo", "Se agregaron $agregados archivo(s). Total en lista: ${listasPorTab[tabDestino].size}.")
         }
     }
 
@@ -331,9 +341,8 @@ class MainActivity : AppCompatActivity() {
             setTextColor(UiTheme.accentBlue)
             UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_trash_minimal, sizeDp = 14, paddingDp = 5)
             setOnClickListener {
-                archivosSeleccionados.clear()
-                contenedorArchivos.removeAllViews()
-                actualizarVisibilidadLista()
+                listaActual().clear()
+                renderizarListaTab(tabActual)
                 actualizarEstadoTab(tabActual, "Lista vacía", "Toca 'Explorar' o 'Selector Android' para agregar archivos.")
             }
         })
@@ -377,6 +386,7 @@ class MainActivity : AppCompatActivity() {
             UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_folder_minimal, sizeDp = 17, paddingDp = 8)
             setOnClickListener {
                 val modo = modoExploradorActual()
+                val tabDestino = tabActual
                 ExplorerDialog.abrirExplorador(
                     context = this@MainActivity,
                     carpetaInicial = File(ultimaCarpetaNavegada),
@@ -395,18 +405,18 @@ class MainActivity : AppCompatActivity() {
                     var nuevos = 0
                     for (f in aAgregar) {
                         val norm = ArchiveExtractor.normalizarRuta(f.absolutePath)
-                        if (archivosSeleccionados.none { ArchiveExtractor.normalizarRuta(it.file.absolutePath) == norm }) {
-                            agregarItemArchivoUI(File(norm))
+                        if (listasPorTab[tabDestino].none { ArchiveExtractor.normalizarRuta(it.file.absolutePath) == norm }) {
+                            listasPorTab[tabDestino].add(ItemArchivo(File(norm), crearCheckBoxItem(true)))
                             nuevos++
                         }
                     }
-                    actualizarVisibilidadLista()
+                    renderizarListaTab(tabDestino)
                     val etiqueta = when (modo) {
-                        ModoExplorador.VIDEOS -> "video(s)"
+                        ModoExplorador.VIDEOS -> "archivo(s) .mkv"
                         ModoExplorador.PARTES -> "parte(s)/archivo(s)"
                         ModoExplorador.COMPRIMIDOS -> "archivo(s)"
                     }
-                    actualizarEstadoTab(tabActual, "Archivos agregados", "Se sumaron $nuevos $etiqueta desde:\n↳ $rutaLimpia")
+                    actualizarEstadoTab(tabDestino, "Archivos agregados", "Se sumaron $nuevos $etiqueta desde:\n↳ $rutaLimpia")
                 }
             }
         })
@@ -420,7 +430,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(20, 0, 20, 0)
             UiTheme.aplicarIcono(this@MainActivity, this, R.drawable.ic_archive_minimal, sizeDp = 17, paddingDp = 8)
             setOnClickListener {
-                val mime = if (tabActual == 2) arrayOf("video/*") else arrayOf("*/*")
+                val mime = if (tabActual == 2) arrayOf("video/x-matroska") else arrayOf("*/*")
                 pickFilesSistema.launch(mime)
             }
         })
@@ -707,6 +717,7 @@ class MainActivity : AppCompatActivity() {
         btnAccion.setOnClickListener { ejecutarAccionPrincipal() }
         btnUnir.setOnClickListener { ejecutarUnirPartes() }
 
+        renderizarListaTab(0)
         setContentView(frameRoot)
     }
 
@@ -758,6 +769,7 @@ class MainActivity : AppCompatActivity() {
                     2 -> "ANALIZAR CARPETA MKV"
                     else -> "EXTRAER"
                 }
+                renderizarListaTab(tabActual)
                 renderizarEstadoTab(tabActual)
 
                 mainHandler.postDelayed({
@@ -823,7 +835,7 @@ class MainActivity : AppCompatActivity() {
     private fun ejecutarAccionPrincipal() {
         val ruta = ArchiveExtractor.normalizarRuta(etRuta.text.toString().trim())
         val file = File(ruta)
-        val marcados = archivosSeleccionados.filter { it.checkBox.isChecked }.map { it.file }
+        val marcados = listaActual().filter { it.checkBox.isChecked }.map { it.file }
 
         when (tabActual) {
             0 -> {
@@ -857,7 +869,7 @@ class MainActivity : AppCompatActivity() {
                         modoDestino = modoDestino,
                         destinoPersonalizado = destinoPersonalizado,
                         onGuardarRuta = { guardarRutaEnHistorial(it) },
-                        onQuitarDeLista = { quitarItemDeLista(it) },
+                        onQuitarDeLista = { quitarItemDeLista(it, 0) },
                         onProgreso = { texto, pct -> actualizarProgresoTab(0, true, texto, pct) },
                         onEstado = { titulo, detalle -> actualizarEstadoTab(0, titulo, detalle) },
                         onFinalizado = { extrayendo = false }
@@ -903,13 +915,13 @@ class MainActivity : AppCompatActivity() {
                         return
                     }
                 }
-                val videos = fuente.filter { it.isFile && it.extension.lowercase() in ExplorerDialog.extsVideos }
+                val videos = fuente.filter { it.isFile && it.extension.equals("mkv", ignoreCase = true) }
                 if (videos.isEmpty()) {
-                    actualizarEstadoTab(2, "Sin videos", "No se encontraron videos en $ruta")
+                    actualizarEstadoTab(2, "Sin MKV", "No se encontraron archivos .mkv en $ruta")
                 } else {
                     actualizarEstadoTab(
                         2,
-                        "Videos encontrados (${videos.size})",
+                        "MKV encontrados (${videos.size})",
                         videos.joinToString("\n") { "▸ ${it.name}" }
                     )
                 }
@@ -918,7 +930,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ejecutarUnirPartes() {
-        val file = archivosSeleccionados.firstOrNull { it.checkBox.isChecked }?.file
+        val file = listaActual().firstOrNull { it.checkBox.isChecked }?.file
             ?: File(ArchiveExtractor.normalizarRuta(etRuta.text.toString().trim()))
         if (!file.exists() || !file.isFile) {
             actualizarEstadoTab(1, "Falta primera parte", "Selecciona la primera parte (.part.00 o .001).")
@@ -981,67 +993,73 @@ class MainActivity : AppCompatActivity() {
         emptyList()
     }
 
-    private fun quitarItemDeLista(archivo: File) {
+    private fun quitarItemDeLista(archivo: File, tab: Int = tabActual) {
         val norm = ArchiveExtractor.normalizarRuta(archivo.absolutePath)
-        val item = archivosSeleccionados.find { ArchiveExtractor.normalizarRuta(it.file.absolutePath) == norm }
+        val lista = listasPorTab[tab.coerceIn(0, 2)]
+        val item = lista.find { ArchiveExtractor.normalizarRuta(it.file.absolutePath) == norm }
         if (item != null) {
-            contenedorArchivos.removeView(item.rowView)
-            archivosSeleccionados.remove(item)
-            actualizarVisibilidadLista()
+            lista.remove(item)
+            if (tabActual == tab) renderizarListaTab(tab)
         }
     }
 
-    private fun actualizarVisibilidadLista() {
-        val visible = if (archivosSeleccionados.isNotEmpty()) View.VISIBLE else View.GONE
+    private fun crearCheckBoxItem(checked: Boolean) = CheckBox(this).apply {
+        isChecked = checked
+        buttonTintList = ColorStateList.valueOf(UiTheme.accentTeal)
+    }
+
+    private fun renderizarListaTab(tab: Int) {
+        val lista = listasPorTab[tab.coerceIn(0, 2)]
+        contenedorArchivos.removeAllViews()
+
+        for (item in lista) {
+            val archivo = item.file
+            val cb = item.checkBox
+            val fila = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiTheme.crearCardOpaca(18f, "#FF0E1D24", "#402DD4BF")
+                setPadding(16, 14, 18, 14)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 10 }
+            }
+            val ivIcon = ImageView(this).apply {
+                setImageResource(R.drawable.ic_archive_minimal)
+                layoutParams = LinearLayout.LayoutParams(52, 52).apply { marginEnd = 14 }
+                setOnClickListener { cb.isChecked = !cb.isChecked }
+            }
+            val info = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { cb.isChecked = !cb.isChecked }
+            }
+            info.addView(TextView(this).apply {
+                text = archivo.name
+                setTextColor(UiTheme.textPrimary)
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setSingleLine(true)
+            })
+            info.addView(TextView(this).apply {
+                text = "${archivo.extension.uppercase()} · ${ArchiveExtractor.formatearTamano(archivo.length())}"
+                setTextColor(UiTheme.accentTeal)
+                textSize = 10.5f
+                setPadding(0, 3, 0, 0)
+            })
+            fila.addView(cb)
+            fila.addView(ivIcon)
+            fila.addView(info)
+            item.rowView = fila
+            contenedorArchivos.addView(fila)
+        }
+
+        val visible = if (lista.isNotEmpty()) View.VISIBLE else View.GONE
         layoutListaHeader.visibility = visible
         scrollArchivos.visibility = visible
-        val count = archivosSeleccionados.size
+        val count = lista.size
         tvContadorLista.text = if (count == 1) "1 listo" else "$count listos"
-    }
-
-    private fun agregarItemArchivoUI(archivo: File) {
-        val fila = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = UiTheme.crearCardOpaca(18f, "#FF0E1D24", "#402DD4BF")
-            setPadding(16, 14, 18, 14)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 10 }
-        }
-        val cb = CheckBox(this).apply {
-            isChecked = true
-            buttonTintList = ColorStateList.valueOf(UiTheme.accentTeal)
-        }
-        val ivIcon = ImageView(this).apply {
-            setImageResource(R.drawable.ic_archive_minimal)
-            layoutParams = LinearLayout.LayoutParams(52, 52).apply { marginEnd = 14 }
-            setOnClickListener { cb.isChecked = !cb.isChecked }
-        }
-        val info = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { cb.isChecked = !cb.isChecked }
-        }
-        info.addView(TextView(this).apply {
-            text = archivo.name
-            setTextColor(UiTheme.textPrimary)
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setSingleLine(true)
-        })
-        info.addView(TextView(this).apply {
-            text = "${archivo.extension.uppercase()} · ${ArchiveExtractor.formatearTamano(archivo.length())}"
-            setTextColor(UiTheme.accentTeal)
-            textSize = 10.5f
-            setPadding(0, 3, 0, 0)
-        })
-        fila.addView(cb)
-        fila.addView(ivIcon)
-        fila.addView(info)
-        contenedorArchivos.addView(fila)
-        archivosSeleccionados.add(ItemArchivo(archivo, cb, fila))
     }
 
     private fun pedirPermisoAlmacenamiento() {
