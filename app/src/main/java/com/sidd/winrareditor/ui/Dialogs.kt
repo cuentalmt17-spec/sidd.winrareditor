@@ -84,7 +84,7 @@ object Dialogs {
         }
 
         val btnSubir = Button(context).apply {
-            text = "← Subir"
+            text = "Subir"
             isAllCaps = false
             textSize = 12f
             setTextColor(UiTheme.textPrimary)
@@ -92,18 +92,20 @@ object Dialogs {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 78).apply {
                 marginEnd = 10
             }
-            setPadding(24, 0, 24, 0)
+            setPadding(20, 0, 24, 0)
+            UiTheme.aplicarIcono(context, this, R.drawable.ic_arrow_back_minimal, sizeDp = 16, paddingDp = 6)
         }
 
         val btnNuevaCarpeta = Button(context).apply {
-            text = "＋ Nueva carpeta"
+            text = "Nueva carpeta"
             isAllCaps = false
             textSize = 12f
             setTextColor(UiTheme.accentTeal)
             background = UiTheme.crearCardOpaca(16f, "#FF0F292B", "#4D2DD4BF")
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 78)
-            setPadding(24, 0, 24, 0)
+            setPadding(20, 0, 24, 0)
             visibility = if (soloCarpetas) View.VISIBLE else View.GONE
+            UiTheme.aplicarIcono(context, this, R.drawable.ic_folder_add_minimal, sizeDp = 17, paddingDp = 6)
         }
 
         filaNav.addView(btnSubir)
@@ -329,7 +331,7 @@ object Dialogs {
         }
 
         filaTitulo.addView(ImageView(context).apply {
-            setImageResource(R.drawable.ic_folder_minimal)
+            setImageResource(R.drawable.ic_folder_add_minimal)
             layoutParams = LinearLayout.LayoutParams(48, 48).apply { marginEnd = 12 }
         })
 
@@ -418,6 +420,7 @@ object Dialogs {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
             setPadding(0, 0, 0, 18)
+            UiTheme.aplicarIcono(context, this, R.drawable.ic_bookmark_minimal, sizeDp = 19, paddingDp = 8)
         })
 
         val dialog = AlertDialog.Builder(context).setView(card).create()
@@ -501,7 +504,7 @@ object Dialogs {
         }
 
         filaTitulo.addView(ImageView(context).apply {
-            setImageResource(R.drawable.ic_archive_minimal)
+            setImageResource(R.drawable.ic_lock_minimal)
             layoutParams = LinearLayout.LayoutParams(48, 48).apply { marginEnd = 12 }
         })
 
