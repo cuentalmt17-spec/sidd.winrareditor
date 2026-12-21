@@ -98,11 +98,15 @@ object Updater {
         val conn = (URL(VERSION_JSON_URL).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12_000
             readTimeout = 12_000
-            requestProperty("Cache-Control", "no-cache")
+            setRequestProperty("Cache-Control", "no-cache")
         }
-        return conn.inputStream.use { stream ->
-            val raw = stream.bufferedReader().readText()
-            JSONObject(raw)
+        return try {
+            conn.inputStream.use { stream ->
+                val raw = stream.bufferedReader().readText()
+                JSONObject(raw)
+            }
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -124,31 +128,35 @@ object Updater {
         val totalBytes = conn.contentLengthLong
         var descargados = 0L
 
-        conn.inputStream.use { input ->
-            FileOutputStream(outFile).use { output ->
-                val buffer = ByteArray(64 * 1024)
-                var lastReport = 0L
-                while (true) {
-                    if (cancelado.get()) {
-                        outFile.delete()
-                        return null
-                    }
-                    val read = input.read(buffer)
-                    if (read == -1) break
-                    output.write(buffer, 0, read)
-                    descargados += read
+        return try {
+            conn.inputStream.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var lastReport = 0L
+                    while (true) {
+                        if (cancelado.get()) {
+                            outFile.delete()
+                            return null
+                        }
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        descargados += read
 
-                    val now = System.currentTimeMillis()
-                    if (now - lastReport >= 120L || (totalBytes > 0L && descargados == totalBytes)) {
-                        lastReport = now
-                        onProgreso(descargados, totalBytes)
+                        val now = System.currentTimeMillis()
+                        if (now - lastReport >= 120L || (totalBytes > 0L && descargados == totalBytes)) {
+                            lastReport = now
+                            onProgreso(descargados, totalBytes)
+                        }
                     }
+                    output.flush()
                 }
-                output.flush()
             }
+            onProgreso(descargados, totalBytes)
+            outFile
+        } finally {
+            conn.disconnect()
         }
-        onProgreso(descargados, totalBytes)
-        return outFile
     }
 
     private fun instalarApk(activity: Activity, apkFile: File) {
