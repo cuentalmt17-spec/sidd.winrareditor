@@ -21,7 +21,7 @@ enum class ModoExplorador {
 
 object ExplorerDialog {
 
-    val extsVideos = setOf("mkv", "mp4", "avi", "mov", "webm", "m4v", "ts")
+    val extsVideos = setOf("mkv")
 
     fun coincideConModo(archivo: File, modo: ModoExplorador): Boolean {
         val nombre = archivo.name.lowercase()
@@ -62,7 +62,7 @@ object ExplorerDialog {
         val tvTitulo = TextView(context).apply {
             text = when {
                 soloCarpetas -> "Elegir carpeta de destino"
-                modo == ModoExplorador.VIDEOS -> "Explorador de videos"
+                modo == ModoExplorador.VIDEOS -> "Explorador de MKV"
                 modo == ModoExplorador.PARTES -> "Explorador de partes y archivos"
                 else -> "Explorador de comprimidos"
             }
@@ -142,7 +142,7 @@ object ExplorerDialog {
 
             tvContador.text = when {
                 soloCarpetas -> "${carpetas.size} subcarpetas"
-                modo == ModoExplorador.VIDEOS -> "${carpetas.size} carpetas · ${archivos.size} videos"
+                modo == ModoExplorador.VIDEOS -> "${carpetas.size} carpetas · ${archivos.size} MKV"
                 modo == ModoExplorador.PARTES -> "${carpetas.size} carpetas · ${archivos.size} partes/archivos"
                 else -> "${carpetas.size} carpetas · ${archivos.size} comprimidos"
             }
@@ -228,7 +228,7 @@ object ExplorerDialog {
                 listaContainer.addView(TextView(context).apply {
                     text = when {
                         soloCarpetas -> "No hay subcarpetas aquí.\nPuedes crear una o tocar 'Usar esta carpeta'."
-                        modo == ModoExplorador.VIDEOS -> "No hay videos en esta carpeta."
+                        modo == ModoExplorador.VIDEOS -> "No hay archivos MKV en esta carpeta."
                         modo == ModoExplorador.PARTES -> "No hay partes ni archivos compatibles en esta carpeta."
                         else -> "No hay archivos comprimidos en esta carpeta."
                     }
