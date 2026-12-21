@@ -1,7 +1,6 @@
 package com.sidd.winrareditor
 
 import android.Manifest
-import android.view.ViewGroup
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,6 +19,7 @@ import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
@@ -52,8 +52,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvContadorLista: TextView
     private lateinit var etRuta: EditText
     private lateinit var etTamanoMB: EditText
+    private lateinit var layoutMkvOpciones: LinearLayout
+    private lateinit var etNombreMkv: EditText
+    private lateinit var etTotalTemporada: EditText
     private lateinit var btnAccion: Button
     private lateinit var btnUnir: Button
+    private lateinit var btnRenombrarMkv: Button
     private lateinit var cbBorrarPartes: CheckBox
     private lateinit var contenedorArchivos: LinearLayout
     private lateinit var layoutListaHeader: LinearLayout
@@ -87,7 +91,7 @@ class MainActivity : AppCompatActivity() {
     private val estadosPorTab = arrayOf(
         EstadoTab("Listo", "Toca 'Explorar' para seleccionar tus archivos comprimidos."),
         EstadoTab("Partir/Unir", "Selecciona un archivo para partir o la primera parte (.part.00 / .001) para unir."),
-        EstadoTab("MKV", "Selecciona una carpeta o archivo .mkv para analizar.")
+        EstadoTab("MKV", "Selecciona una carpeta o archivo .mkv para analizar o renombrar en lote.")
     )
 
     private var ultimaCarpetaNavegada: String
@@ -619,6 +623,48 @@ class MainActivity : AppCompatActivity() {
         }
         contentZone.addView(etTamanoMB)
 
+        layoutMkvOpciones = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiTheme.crearFondoGlass(26f)
+            setPadding(24, 18, 24, 18)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 14 }
+        }
+        layoutMkvOpciones.addView(TextView(this).apply {
+            text = "RENOMBRADO MKV (PATRÓN x.y)"
+            textSize = 9.5f
+            setTextColor(UiTheme.textSecondary)
+            letterSpacing = 0.14f
+            setPadding(0, 0, 0, 8)
+        })
+        etNombreMkv = EditText(this).apply {
+            hint = "Nombre base (ej. Vinland Saga)"
+            setTextColor(UiTheme.textPrimary)
+            setHintTextColor(UiTheme.textSecondary)
+            textSize = 12.5f
+            background = UiTheme.crearFondoInput(18f)
+            setPadding(20, 14, 20, 14)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 10 }
+        }
+        layoutMkvOpciones.addView(etNombreMkv)
+
+        etTotalTemporada = EditText(this).apply {
+            hint = "Total de temporada (opcional, ej. 24 para T2+)"
+            setTextColor(UiTheme.textPrimary)
+            setHintTextColor(UiTheme.textSecondary)
+            textSize = 12f
+            background = UiTheme.crearFondoInput(18f)
+            setPadding(20, 14, 20, 14)
+        }
+        layoutMkvOpciones.addView(etTotalTemporada)
+        contentZone.addView(layoutMkvOpciones)
+
         cbBorrarPartes = CheckBox(this).apply {
             text = "Borrar partes al terminar de unir"
             isChecked = false
@@ -653,6 +699,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
         contentZone.addView(btnUnir)
+
+        btnRenombrarMkv = Button(this).apply {
+            text = "Renombrar MKV (x.y)"
+            isAllCaps = false
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(UiTheme.accentTeal)
+            background = UiTheme.crearFondoGlass(22f, Color.parseColor("#4D2DD4BF"))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 102).apply {
+                bottomMargin = 16
+            }
+        }
+        contentZone.addView(btnRenombrarMkv)
 
         layoutProgresoExtraccion = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -757,9 +817,83 @@ class MainActivity : AppCompatActivity() {
 
         btnAccion.setOnClickListener { ejecutarAccionPrincipal() }
         btnUnir.setOnClickListener { ejecutarUnirPartes() }
+        btnRenombrarMkv.setOnClickListener { ejecutarRenombrarMkv() }
 
         renderizarListaTab(0)
         setContentView(frameRoot)
+    }
+
+    private fun obtenerVideosMkvActuales(ruta: String, file: File, marcados: List<File>): List<File> {
+        val fuente = when {
+            marcados.isNotEmpty() -> marcados
+            file.exists() && file.isDirectory -> file.listFiles()?.toList() ?: emptyList()
+            file.exists() && file.isFile -> listOf(file)
+            else -> emptyList()
+        }
+        return fuente
+            .filter { it.isFile && it.extension.equals("mkv", ignoreCase = true) }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    private fun construirNombreMkv(baseName: String, archivo: File, totalTemporada: String): String {
+        val patron = Regex("""(\d+)\.(\d+)""")
+        val match = patron.find(archivo.nameWithoutExtension)
+        val ext = archivo.extension.lowercase()
+        if (match == null) {
+            return "$baseName ${archivo.nameWithoutExtension}.$ext"
+        }
+        val temporada = match.groupValues[1].toIntOrNull() ?: 1
+        val episodio = match.groupValues[2]
+        val sufijoTotal = if (temporada >= 2 && totalTemporada.isNotBlank()) "[$totalTemporada]" else ""
+        return "$baseName $temporada.$episodio$sufijoTotal.$ext"
+    }
+
+    private fun ejecutarRenombrarMkv() {
+        val baseName = etNombreMkv.text.toString().trim()
+        if (baseName.isEmpty()) {
+            actualizarEstadoTab(2, "Falta nombre base", "Escribí un nombre base (ej. Vinland Saga) antes de renombrar.")
+            return
+        }
+        val ruta = ArchiveExtractor.normalizarRuta(etRuta.text.toString().trim())
+        guardarRutaTab(2, ruta)
+        val file = File(ruta)
+        val marcados = listaActual().filter { it.checkBox.isChecked }.map { it.file }
+        val videos = obtenerVideosMkvActuales(ruta, file, marcados)
+        if (videos.isEmpty()) {
+            actualizarEstadoTab(2, "Sin MKV", "No hay archivos .mkv seleccionados o en $ruta")
+            return
+        }
+        val totalTemp = etTotalTemporada.text.toString().trim()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            val cambios = mutableListOf<String>()
+            val listaTab2 = listasPorTab[2]
+            for (original in videos) {
+                val destinoNombre = construirNombreMkv(baseName, original, totalTemp)
+                val destinoFile = FileTools.renombrarExtraido(original, destinoNombre)
+                val ok = original.renameTo(destinoFile)
+                if (ok) {
+                    cambios.add("✓ ${original.name} → ${destinoFile.name}")
+                    val idx = listaTab2.indexOfFirst {
+                        ArchiveExtractor.normalizarRuta(it.file.absolutePath) == ArchiveExtractor.normalizarRuta(original.absolutePath)
+                    }
+                    if (idx >= 0) {
+                        val cbPrev = listaTab2[idx].checkBox
+                        listaTab2[idx] = ItemArchivo(destinoFile, cbPrev)
+                    }
+                } else {
+                    cambios.add("✕ ${original.name}")
+                }
+            }
+            runOnUiThread {
+                renderizarListaTab(2)
+                actualizarEstadoTab(
+                    2,
+                    "Renombrado MKV (${cambios.count { it.startsWith("✓") }}/${videos.size})",
+                    cambios.joinToString("\n")
+                )
+            }
+        }
     }
 
     private fun mostrarCartelFlotante(mensaje: String) {
@@ -810,6 +944,8 @@ class MainActivity : AppCompatActivity() {
                 etTamanoMB.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
                 cbBorrarPartes.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
                 btnUnir.visibility = if (tabActual == 1) View.VISIBLE else View.GONE
+                layoutMkvOpciones.visibility = if (tabActual == 2) View.VISIBLE else View.GONE
+                btnRenombrarMkv.visibility = if (tabActual == 2) View.VISIBLE else View.GONE
                 btnAccion.text = when (tabActual) {
                     1 -> "PARTIR ARCHIVO"
                     2 -> "ANALIZAR CARPETA MKV"
@@ -953,24 +1089,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             2 -> {
-                val fuente = when {
-                    marcados.isNotEmpty() -> marcados
-                    file.exists() && file.isDirectory -> file.listFiles()?.toList() ?: emptyList()
-                    file.exists() && file.isFile -> listOf(file)
-                    else -> {
-                        actualizarEstadoTab(2, "Ruta no encontrada", "No existe: $ruta")
-                        return
-                    }
-                }
-                val videos = fuente.filter { it.isFile && it.extension.equals("mkv", ignoreCase = true) }
+                val videos = obtenerVideosMkvActuales(ruta, file, marcados)
                 if (videos.isEmpty()) {
                     actualizarEstadoTab(2, "Sin MKV", "No se encontraron archivos .mkv en $ruta")
                 } else {
-                    actualizarEstadoTab(
-                        2,
-                        "MKV encontrados (${videos.size})",
+                    val baseName = etNombreMkv.text.toString().trim()
+                    val totalTemp = etTotalTemporada.text.toString().trim()
+                    val detalle = if (baseName.isNotEmpty()) {
+                        videos.joinToString("\n") { "▸ ${it.name} → ${construirNombreMkv(baseName, it, totalTemp)}" }
+                    } else {
                         videos.joinToString("\n") { "▸ ${it.name}" }
-                    )
+                    }
+                    actualizarEstadoTab(2, "MKV encontrados (${videos.size})", detalle)
                 }
             }
         }
