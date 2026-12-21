@@ -8,15 +8,20 @@ import java.io.FileOutputStream
 
 object FileTools {
 
+    private val extsVideo = setOf("mkv", "mp4", "avi", "mov", "webm", "ts", "m4v")
+
     /**
-     * Renombra archivos tipo "Idkwkwkd 2.5.mkv" -> "Goku black 2.5.mkv"
-     * Conserva temporada.capitulo (x.y) y la extensión original.
+     * Nota 11: Renombra ÚNICAMENTE archivos de video que cumplan el patrón x.y.[extensión].
+     * Ejemplo: "Idkwkwkd 2.5.mkv" -> "Goku black 2.5.mkv"
+     * Subtítulos, imágenes u otros archivos se dejan intactos.
      */
     fun renombrarExtraido(archivo: File, nombreBase: String): File {
         val baseLimpia = nombreBase.trim()
-        if (baseLimpia.isEmpty() || !archivo.exists()) return archivo
+        if (baseLimpia.isEmpty() || !archivo.exists() || !archivo.isFile) return archivo
 
-        val regex = Regex("""^.*\s+(\d+\.\d+(?:\[\d+\])?)(\.[^.]+)$""")
+        if (archivo.extension.lowercase() !in extsVideo) return archivo
+
+        val regex = Regex("""^.*?(\d+\.\d+(?:\[\d+\])?)(\.[^.]+)$""")
         val match = regex.find(archivo.name) ?: return archivo
 
         val codigoEp = match.groupValues[1]   // ej. "2.5" o "4.5"
@@ -32,6 +37,26 @@ object FileTools {
     }
 
     /**
+     * Nota 9: Si ya existe un archivo en destino, genera "[Datos] [1].[extension]", "[2]", etc.
+     */
+    fun resolverNombreConSufijo(destinoOriginal: File): File {
+        if (!destinoOriginal.exists()) return destinoOriginal
+        val dir = destinoOriginal.parentFile ?: return destinoOriginal
+        val nombreSinExt = destinoOriginal.nameWithoutExtension
+        val ext = destinoOriginal.extension
+        var contador = 1
+        while (true) {
+            val candidato = if (ext.isNotEmpty()) {
+                File(dir, "$nombreSinExt [$contador].$ext")
+            } else {
+                File(dir, "$nombreSinExt [$contador]")
+            }
+            if (!candidato.exists()) return candidato
+            contador++
+        }
+    }
+
+    /**
      * Parte un archivo en bloques de `tamanoMB` (ej. 1024 = 1 GB).
      */
     fun partirArchivo(
@@ -42,7 +67,7 @@ object FileTools {
     ): List<File> {
         carpetaSalida.mkdirs()
         val tamanoParte = tamanoMB * 1024L * 1024L
-        val buffer = ByteArray(8 * 1024 * 1024) // Buffer 8 MB
+        val buffer = ByteArray(8 * 1024 * 1024)
         val partes = mutableListOf<File>()
         val total = origen.length()
         var leidosGlobal = 0L
@@ -84,9 +109,10 @@ object FileTools {
     }
 
     /**
-     * Une partes tipo ".part.00", ".part.01" o ".001", ".002" y borra las partes si todo salió bien.
+     * Nota 10: Une partes tipo ".part.00", ".part.01" o ".001", ".002".
+     * Solo borra todas las partes relacionadas si `borrarPartes` es true y la unión salió bien.
      */
-    fun unirPartes(primeraParte: File, borrarPartes: Boolean = true): File? {
+    fun unirPartes(primeraParte: File, borrarPartes: Boolean = false): File? {
         val dir = primeraParte.parentFile ?: return null
         val nombreBase = primeraParte.name
             .replace(Regex("""\.part\.\d{2}$""", RegexOption.IGNORE_CASE), "")
