@@ -13,12 +13,35 @@ import com.sidd.winrareditor.R
 import com.sidd.winrareditor.utils.ArchiveExtractor
 import java.io.File
 
+enum class ModoExplorador {
+    COMPRIMIDOS,
+    PARTES,
+    VIDEOS
+}
+
 object ExplorerDialog {
+
+    val extsVideos = setOf("mkv", "mp4", "avi", "mov", "webm", "m4v", "ts")
+
+    fun coincideConModo(archivo: File, modo: ModoExplorador): Boolean {
+        val nombre = archivo.name.lowercase()
+        val ext = archivo.extension.lowercase()
+        return when (modo) {
+            ModoExplorador.COMPRIMIDOS -> ext in ArchiveExtractor.extsComprimidos
+            ModoExplorador.VIDEOS -> ext in extsVideos
+            ModoExplorador.PARTES -> {
+                ext in ArchiveExtractor.extsComprimidos ||
+                    nombre.contains(".part.") ||
+                    Regex("""\.(part\d+\.rar|\d{3}|r\d{2})$""").containsMatchIn(nombre)
+            }
+        }
+    }
 
     fun abrirExplorador(
         context: Context,
         carpetaInicial: File,
         soloCarpetas: Boolean,
+        modo: ModoExplorador = ModoExplorador.COMPRIMIDOS,
         onConfirmar: (dirActual: File, seleccionados: List<File>) -> Unit
     ) {
         val inicio = File(ArchiveExtractor.normalizarRuta(carpetaInicial.absolutePath))
@@ -37,7 +60,12 @@ object ExplorerDialog {
             setPadding(0, 0, 0, 12)
         }
         val tvTitulo = TextView(context).apply {
-            text = if (soloCarpetas) "Elegir carpeta de destino" else "Explorador de comprimidos"
+            text = when {
+                soloCarpetas -> "Elegir carpeta de destino"
+                modo == ModoExplorador.VIDEOS -> "Explorador de videos"
+                modo == ModoExplorador.PARTES -> "Explorador de partes y archivos"
+                else -> "Explorador de comprimidos"
+            }
             textSize = 16.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
@@ -108,11 +136,16 @@ object ExplorerDialog {
             val elementos = dirActual.listFiles() ?: emptyArray()
             val carpetas = elementos.filter { it.isDirectory && !it.name.startsWith(".") }.sortedBy { it.name.lowercase() }
             val archivos = if (soloCarpetas) emptyList() else {
-                elementos.filter { it.isFile && it.extension.lowercase() in ArchiveExtractor.extsComprimidos }
+                elementos.filter { it.isFile && coincideConModo(it, modo) }
                     .sortedBy { it.name.lowercase() }
             }
 
-            tvContador.text = if (soloCarpetas) "${carpetas.size} subcarpetas" else "${carpetas.size} carpetas · ${archivos.size} comprimidos"
+            tvContador.text = when {
+                soloCarpetas -> "${carpetas.size} subcarpetas"
+                modo == ModoExplorador.VIDEOS -> "${carpetas.size} carpetas · ${archivos.size} videos"
+                modo == ModoExplorador.PARTES -> "${carpetas.size} carpetas · ${archivos.size} partes/archivos"
+                else -> "${carpetas.size} carpetas · ${archivos.size} comprimidos"
+            }
 
             for (c in carpetas) {
                 val filaDir = LinearLayout(context).apply {
@@ -193,7 +226,12 @@ object ExplorerDialog {
 
             if (carpetas.isEmpty() && archivos.isEmpty()) {
                 listaContainer.addView(TextView(context).apply {
-                    text = if (soloCarpetas) "No hay subcarpetas aquí.\nPuedes crear una o tocar 'Usar esta carpeta'." else "No hay archivos comprimidos en esta carpeta."
+                    text = when {
+                        soloCarpetas -> "No hay subcarpetas aquí.\nPuedes crear una o tocar 'Usar esta carpeta'."
+                        modo == ModoExplorador.VIDEOS -> "No hay videos en esta carpeta."
+                        modo == ModoExplorador.PARTES -> "No hay partes ni archivos compatibles en esta carpeta."
+                        else -> "No hay archivos comprimidos en esta carpeta."
+                    }
                     textSize = 12f
                     setTextColor(UiTheme.textSecondary)
                     gravity = Gravity.CENTER
