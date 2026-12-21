@@ -102,7 +102,13 @@ object ArchiveExtractor {
             false
         } catch (e: Exception) {
             val msg = e.message?.lowercase() ?: ""
-            msg.contains("password") || msg.contains("encrypted") || msg.contains("wrong")
+            val ext = archivo.extension.lowercase()
+            msg.contains("password") ||
+                msg.contains("encrypted") ||
+                msg.contains("wrong") ||
+                msg.contains("can't be opened") ||
+                msg.contains("hresult") ||
+                (ext in setOf("rar", "7z", "zip", "exe") && msg.contains("open"))
         } finally {
             try { inArchive?.close() } catch (_: Exception) {}
             try { raf?.close() } catch (_: Exception) {}
@@ -259,8 +265,19 @@ object ArchiveExtractor {
             }
         } catch (e: Exception) {
             val msg = e.message?.lowercase() ?: ""
-            val esPass = msg.contains("password") || msg.contains("encrypted") || msg.contains("wrong")
-            val esDanado = !esPass && (msg.contains("crc") || msg.contains("corrupt") || msg.contains("unexpected") || msg.contains("headers"))
+            val ext = archivo.extension.lowercase()
+            val esPass = msg.contains("password") ||
+                msg.contains("encrypted") ||
+                msg.contains("wrong") ||
+                msg.contains("can't be opened") ||
+                msg.contains("hresult") ||
+                (password.isNullOrEmpty() && ext in setOf("rar", "7z", "zip", "exe"))
+            val esDanado = !esPass && (
+                msg.contains("crc") ||
+                msg.contains("corrupt") ||
+                msg.contains("unexpected") ||
+                msg.contains("headers")
+            )
 
             ResultadoExtraccion(
                 archivos = emptyList(),
