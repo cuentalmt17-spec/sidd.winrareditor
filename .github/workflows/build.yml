@@ -51,22 +51,15 @@ jobs:
           EOF
 
           cat <<EOF > RELEASE_NOTES.md
-          > Compilación firmada automática · Canal \`latest\` · Build #${{ github.run_number }}
-
-          | Campo | Valor |
-          | :--- | :--- |
-          | **Versión** | \`v${VERSION}\` (\`versionCode ${VERSION_CODE}\`) |
-          | **Paquete** | \`WinrarEditorSidd.apk\` |
-          | **SHA-256** | \`${SHA256}\` |
-
-          ### Novedades y mejoras
-          * **Pestañas aisladas:** listas, rutas y filtros independientes para **Extraer**, **Partir/Unir** y **MKV** (solo \`.mkv\` en el modo MKV).
-          * **Motor de archivos:** soporte nativo con **sevenzipjbinding** para \`.rar\`, \`.rar5\`, \`.7z\`, \`.zip\` y volúmenes.
-          * **Seguridad y lotes:** contraseña maestra, excepciones, historial local y renombrado por patrón \`x.y\`.
-          * **Estabilidad:** \`WorkService\`, bloqueo anti-duplicado, control de espacio y sufijos ante conflictos.
+          ### Qué incluye esta versión
+          * Separación limpia en 3 pestañas: **Extraer**, **Partir/Unir** y **MKV**.
+          * Extracción nativa con \`sevenzipjbinding\` (\`.rar\`, \`.rar5\`, \`.7z\`, \`.zip\` y partes).
+          * Inspector de MKV en tarjetas animadas con títulos internos y flags \`DEF\` / \`FORZ\`.
+          * Renombrado automático por patrón \`x.y\` y manejo de contraseñas guardadas.
+          * Corrección del actualizador para descargar siempre \`WinrarEditorSidd.apk\`.
 
           ### Instalación
-          Descargá \`WinrarEditorSidd.apk\` e instalalo encima de la versión anterior. Solo necesitás desinstalar si cambiaste de keystore o firma.
+          Descargá \`WinrarEditorSidd.apk\` e instalalo encima de tu versión actual. Solo necesitás desinstalar si cambiaste de firma/keystore.
           EOF
 
       - name: Clean Old Release Assets
