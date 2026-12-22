@@ -18,6 +18,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private typealias SubDecisionMap = Map<Int, MkvDialogs.AccionSub>
+
 object MkvDialogs {
 
     enum class AccionSub { FORZADA, NORMAL, DESCARTAR }
@@ -65,7 +67,7 @@ object MkvDialogs {
         mkvFile: File,
         candidatos: List<Pair<Int, MkvInspector.MkvTrack>>
     ): List<Int>? = withContext(Dispatchers.Main) {
-        val deferred: CompletableDeferred<List<Int>?> = CompletableDeferred()
+        val deferred = CompletableDeferred<List<Int>?>()
         val mediaPlayerRef = arrayOfNulls<MediaPlayer>(1)
         val scope = CoroutineScope(Dispatchers.Main)
         val seleccionados = mutableSetOf<Int>()
@@ -198,7 +200,7 @@ object MkvDialogs {
         mkvFile: File,
         candidatos: List<Triple<Int, MkvInspector.MkvTrack, MkvEditor.SubPreview>>
     ): Map<Int, AccionSub>? = withContext(Dispatchers.Main) {
-        val deferred: CompletableDeferred?> = CompletableDeferred()
+        val deferred = CompletableDeferred<SubDecisionMap?>()
         val decisiones = mutableMapOf<Int, AccionSub>()
         candidatos.forEach { (idx, _, _) -> decisiones[idx] = AccionSub.DESCARTAR }
 
@@ -339,7 +341,7 @@ object MkvDialogs {
         info: MkvInspector.MkvInfo,
         tituloVideoSugerido: String
     ): List<MkvEditor.TrackEditConfig>? = withContext(Dispatchers.Main) {
-        val deferred: CompletableDeferred<List<MkvEditor.TrackEditConfig>?> = CompletableDeferred()
+        val deferred = CompletableDeferred<List<MkvEditor.TrackEditConfig>?>()
         val mediaPlayerRef = arrayOfNulls<MediaPlayer>(1)
         val scope = CoroutineScope(Dispatchers.Main)
 
