@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object Updater {
 
     private const val VERSION_JSON_URL =
-        "https://raw.githubusercontent.com/cuentalmt17-spec/sidd.winrareditor/main/version.json"
+        "https://github.com/cuentalmt17-spec/sidd.winrareditor/releases/download/latest/version.json"
 
     suspend fun checkAndUpdate(
         activity: Activity,
