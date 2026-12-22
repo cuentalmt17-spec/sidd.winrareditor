@@ -63,4 +63,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     implementation("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.02")
+    implementation("com.arthenica:ffmpeg-kit-min-gpl:6.0-2.LTS")
 }
