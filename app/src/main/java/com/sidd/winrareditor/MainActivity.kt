@@ -1,6 +1,8 @@
 package com.sidd.winrareditor
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -59,6 +61,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnAccion: Button
     private lateinit var btnUnir: Button
     private lateinit var btnRenombrarMkv: Button
+    private lateinit var btnToggleMkv: Button
+    private lateinit var layoutMkvHeaderRow: LinearLayout
+    private lateinit var contenedorMkvCards: LinearLayout
     private lateinit var cbBorrarPartes: CheckBox
     private lateinit var contenedorArchivos: LinearLayout
     private lateinit var layoutListaHeader: LinearLayout
@@ -76,7 +81,20 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isTabAnimating = false
     private var tabActual = 0
+    private var todosMkvAbiertos = false
     private val prefs by lazy { getSharedPreferences("sidd_winrar_prefs", Context.MODE_PRIVATE) }
+
+    // Referencias para expandir/contraer todas las tarjetas MKV y limpiar animadores
+    private data class MkvCardRef(
+        val card: LinearLayout,
+        val body: LinearLayout,
+        val chevron: TextView,
+        var abierta: Boolean,
+        val setEstado: (Boolean) -> Unit
+    )
+
+    private val mkvCardRefs = mutableListOf<MkvCardRef>()
+    private val activePulseAnimators = mutableListOf<ObjectAnimator>()
 
     @Volatile
     private var extrayendo = false
@@ -146,7 +164,6 @@ class MainActivity : AppCompatActivity() {
 
     private data class ItemArchivo(val file: File, val checkBox: CheckBox, var rowView: View? = null)
 
-    // Listas completamente aisladas por pestaña: 0 = Extraer, 1 = Partir/Unir, 2 = MKV
     private val listasPorTab = arrayOf(
         mutableListOf<ItemArchivo>(),
         mutableListOf<ItemArchivo>(),
@@ -160,8 +177,6 @@ class MainActivity : AppCompatActivity() {
         2 -> ModoExplorador.VIDEOS
         else -> ModoExplorador.COMPRIMIDOS
     }
-
-    private fun modoExploradorActual(): ModoExplorador = modoDeTab(tabActual)
 
     private fun depurarListaPorTab(tab: Int) {
         val idx = tab.coerceIn(0, 2)
@@ -385,6 +400,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 listaActual().clear()
                 renderizarListaTab(tabActual)
+                if (tabActual == 2) limpiarTarjetasMkv()
                 actualizarEstadoTab(tabActual, "Lista vacía", "Toca 'Explorar' o 'Selector Android' para agregar archivos.")
             }
         })
@@ -762,19 +778,39 @@ class MainActivity : AppCompatActivity() {
         val cardLog = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = UiTheme.crearCardOpaca(26f, "#FF0B111B", "#2694A3B8")
-            setPadding(26, 22, 26, 22)
+            setPadding(24, 20, 24, 20)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = 16 }
+        }
+
+        layoutMkvHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 8)
         }
         tvEstadoTitulo = TextView(this).apply {
             text = estadosPorTab[0].titulo
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.accentTeal)
-            setPadding(0, 0, 0, 6)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        btnToggleMkv = Button(this).apply {
+            text = "Expandir"
+            isAllCaps = false
+            textSize = 10.5f
+            setTextColor(UiTheme.textPrimary)
+            background = UiTheme.crearFondoGlass(14f, Color.parseColor("#3394A3B8"))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 66)
+            setPadding(18, 0, 18, 0)
+            setOnClickListener { toggleTodasTarjetasMkv() }
+        }
+        layoutMkvHeaderRow.addView(tvEstadoTitulo)
+        layoutMkvHeaderRow.addView(btnToggleMkv)
+
         tvLog = TextView(this).apply {
             text = estadosPorTab[0].log
             setTextColor(UiTheme.textSecondary)
@@ -783,8 +819,18 @@ class MainActivity : AppCompatActivity() {
             setLineSpacing(5f, 1f)
             minHeight = 96
         }
-        cardLog.addView(tvEstadoTitulo)
+        contenedorMkvCards = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 6 }
+        }
+
+        cardLog.addView(layoutMkvHeaderRow)
         cardLog.addView(tvLog)
+        cardLog.addView(contenedorMkvCards)
         contentZone.addView(cardLog)
 
         toastFlotante = TextView(this).apply {
@@ -825,6 +871,446 @@ class MainActivity : AppCompatActivity() {
         setContentView(frameRoot)
     }
 
+    // --- Tarjetas MKV v3 con animación de parpadeo / pulso fluida en GPU ---
+
+    private fun detenerAnimadoresPulso() {
+        activePulseAnimators.forEach { it.cancel() }
+        activePulseAnimators.clear()
+    }
+
+    private fun limpiarTarjetasMkv() {
+        detenerAnimadoresPulso()
+        mkvCardRefs.clear()
+        contenedorMkvCards.removeAllViews()
+        contenedorMkvCards.visibility = View.GONE
+        btnToggleMkv.visibility = View.GONE
+        tvLog.visibility = View.VISIBLE
+        todosMkvAbiertos = false
+        btnToggleMkv.text = "Expandir"
+    }
+
+    private fun iniciarPulsoAlpha(view: View, minAlpha: Float = 0.42f, duracionMs: Long = 950L, delayMs: Long = 0L) {
+        view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        val anim = ObjectAnimator.ofFloat(view, View.ALPHA, 1f, minAlpha).apply {
+            duration = duracionMs
+            startDelay = delayMs
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
+        }
+        activePulseAnimators.add(anim)
+    }
+
+    private fun extraerCodigoEpisodio(nombreArchivo: String): String {
+        val m = Regex("""(\d+\.\d+)""").find(nombreArchivo)
+        return m?.groupValues?.get(1) ?: "MKV"
+    }
+
+    private fun crearPildoraResumen(texto: String, colorTexto: String, colorFondo: String, colorBorde: String): TextView {
+        return TextView(this).apply {
+            text = texto
+            textSize = 9.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(colorTexto))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(Color.parseColor(colorFondo))
+                setStroke(1, Color.parseColor(colorBorde))
+            }
+            setPadding(18, 6, 18, 6)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = 8 }
+        }
+    }
+
+    private fun crearBadgePulsante(
+        texto: String,
+        colorTexto: String,
+        colorFondo: String,
+        colorBorde: String,
+        delayMs: Long = 0L,
+        duracionMs: Long = 950L
+    ): TextView {
+        return TextView(this).apply {
+            text = texto
+            textSize = 8.8f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(colorTexto))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(Color.parseColor(colorFondo))
+                setStroke(1, Color.parseColor(colorBorde))
+            }
+            setPadding(15, 5, 15, 5)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = 6 }
+            iniciarPulsoAlpha(this, minAlpha = 0.45f, duracionMs = duracionMs, delayMs = delayMs)
+        }
+    }
+
+    private fun crearFilaPistaV3(
+        colorAcento: String,
+        colorFondoHalo: String,
+        colorBorde: String,
+        detalle: String,
+        tituloInterno: String?,
+        isDefault: Boolean,
+        isForced: Boolean,
+        badgeDelayMs: Long
+    ): LinearLayout {
+        val fila = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 18f
+                setColor(Color.parseColor("#B80F172A"))
+                setStroke(1, Color.parseColor(colorBorde))
+            }
+            setPadding(16, 14, 16, 14)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 10 }
+        }
+
+        // Puntito con halo pulsante
+        val halo = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor(colorFondoHalo))
+            }
+            layoutParams = LinearLayout.LayoutParams(28, 28).apply { marginEnd = 14 }
+        }
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor(colorAcento))
+            }
+            layoutParams = FrameLayout.LayoutParams(14, 14, Gravity.CENTER)
+            iniciarPulsoAlpha(this, minAlpha = 0.38f, duracionMs = 1050L, delayMs = badgeDelayMs)
+        }
+        halo.addView(dot)
+        fila.addView(halo)
+
+        val textos = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        textos.addView(TextView(this).apply {
+            text = detalle
+            textSize = 11.4f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(UiTheme.textPrimary)
+        })
+        if (!tituloInterno.isNullOrBlank()) {
+            textos.addView(TextView(this).apply {
+                text = tituloInterno
+                textSize = 10f
+                setTextColor(UiTheme.textSecondary)
+                setPadding(0, 2, 0, 0)
+            })
+        }
+        fila.addView(textos)
+
+        if (isDefault) {
+            fila.addView(
+                crearBadgePulsante(
+                    "DEF",
+                    colorAcento,
+                    colorFondoHalo,
+                    colorBorde,
+                    delayMs = badgeDelayMs,
+                    duracionMs = 950L
+                )
+            )
+        }
+        if (isForced) {
+            fila.addView(
+                crearBadgePulsante(
+                    "FORZ",
+                    "#FBBF24",
+                    "#26FBBF24",
+                    "#80FBBF24",
+                    delayMs = 120L,
+                    duracionMs = 750L
+                )
+            )
+        }
+
+        return fila
+    }
+
+    private fun toggleTodasTarjetasMkv() {
+        todosMkvAbiertos = !todosMkvAbiertos
+        mkvCardRefs.forEach { it.setEstado(todosMkvAbiertos) }
+        btnToggleMkv.text = if (todosMkvAbiertos) "Contraer" else "Expandir"
+    }
+
+    private fun mostrarTarjetasMkvAnimadas(resultados: List<MkvInspector.MkvInfo>) {
+        detenerAnimadoresPulso()
+        mkvCardRefs.clear()
+        contenedorMkvCards.removeAllViews()
+
+        estadosPorTab[2].titulo = "MKV analizados (${resultados.size})"
+        estadosPorTab[2].log = ""
+        tvEstadoTitulo.text = estadosPorTab[2].titulo
+        tvLog.visibility = View.GONE
+        contenedorMkvCards.visibility = View.VISIBLE
+        btnToggleMkv.visibility = if (resultados.isNotEmpty()) View.VISIBLE else View.GONE
+        todosMkvAbiertos = false
+        btnToggleMkv.text = "Expandir"
+
+        resultados.forEachIndexed { index, info ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = UiTheme.crearCardOpaca(26f, "#FF0C1521", "#2894A3B8")
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 14 }
+                alpha = 0f
+                translationY = 24f
+                scaleX = 0.985f
+                scaleY = 0.985f
+            }
+
+            // Cabecera clicable
+            val head = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(20, 18, 20, 18)
+            }
+
+            val epBox = TextView(this).apply {
+                text = extraerCodigoEpisodio(info.file.name)
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(UiTheme.accentBlue)
+                gravity = Gravity.CENTER
+                background = UiTheme.crearCardOpaca(16f, "#1E38BDF8", "#6038BDF8")
+                layoutParams = LinearLayout.LayoutParams(76, 76).apply { marginEnd = 16 }
+            }
+
+            val headInfo = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            headInfo.addView(TextView(this).apply {
+                text = info.file.name
+                textSize = 13.2f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(UiTheme.textPrimary)
+                setSingleLine(true)
+            })
+            headInfo.addView(TextView(this).apply {
+                text = if (info.error != null) "Error al leer MKV" else info.meta.replace("·", "•")
+                textSize = 10.4f
+                setTextColor(if (info.error != null) Color.parseColor("#F87171") else UiTheme.textSecondary)
+                setPadding(0, 3, 0, 0)
+                setSingleLine(true)
+            })
+
+            val chevron = TextView(this).apply {
+                text = "▼"
+                textSize = 9.5f
+                gravity = Gravity.CENTER
+                setTextColor(UiTheme.textSecondary)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#CC0F172A"))
+                    setStroke(1, Color.parseColor("#3894A3B8"))
+                }
+                layoutParams = LinearLayout.LayoutParams(54, 54).apply { marginStart = 12 }
+            }
+
+            head.addView(epBox)
+            head.addView(headInfo)
+            head.addView(chevron)
+            card.addView(head)
+
+            // Cuerpo desplegable
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+                setPadding(20, 0, 20, 18)
+            }
+
+            val divisor = View(this).apply {
+                setBackgroundColor(Color.parseColor("#1E94A3B8"))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    1
+                ).apply { bottomMargin = 14 }
+            }
+            body.addView(divisor)
+
+            val trackViews = mutableListOf<View>()
+
+            if (info.error != null) {
+                body.addView(TextView(this).apply {
+                    text = info.error
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#F87171"))
+                })
+            } else {
+                // Píldoras de resumen
+                val pillRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, 0, 0, 14)
+                }
+                val vLabel = if (info.videos.size == 1) "1 Video" else "${info.videos.size} Videos"
+                val aLabel = if (info.audios.size == 1) "1 Audio" else "${info.audios.size} Audios"
+                val sLabel = if (info.subs.size == 1) "1 Sub" else "${info.subs.size} Subs"
+                pillRow.addView(crearPildoraResumen(vLabel, "#38BDF8", "#1F38BDF8", "#4838BDF8"))
+                pillRow.addView(crearPildoraResumen(aLabel, "#2DD4BF", "#1F2DD4BF", "#482DD4BF"))
+                pillRow.addView(crearPildoraResumen(sLabel, "#C084FC", "#1FC084FC", "#48C084FC"))
+                body.addView(pillRow)
+
+                // Pistas de video
+                info.videos.forEachIndexed { i, v ->
+                    val res = if (v.width > 0 && v.height > 0) "${v.width}×${v.height}" else "?"
+                    val codec = MkvInspector.nombreCodec(v.codecId)
+                    val fila = crearFilaPistaV3(
+                        "#38BDF8", "#2E38BDF8", "#3D38BDF8",
+                        "$codec · $res", v.nombre, v.isDefault, v.isForced,
+                        badgeDelayMs = i * 90L
+                    )
+                    trackViews.add(fila)
+                    body.addView(fila)
+                }
+
+                // Pistas de audio
+                info.audios.forEachIndexed { i, a ->
+                    val lang = MkvInspector.nombreIdioma(a.idioma)
+                    val codec = MkvInspector.nombreCodec(a.codecId)
+                    val ch = MkvInspector.canalesTexto(a.channels)
+                    val hz = if (a.sampleRate > 0) "${(a.sampleRate / 1000).toInt()} kHz" else ""
+                    val specs = listOf(codec, ch, hz).filter { it.isNotBlank() }.joinToString(" ")
+                    val fila = crearFilaPistaV3(
+                        "#2DD4BF", "#2E2DD4BF", "#3D2DD4BF",
+                        "$lang · $specs", a.nombre, a.isDefault, a.isForced,
+                        badgeDelayMs = 200L + i * 90L
+                    )
+                    trackViews.add(fila)
+                    body.addView(fila)
+                }
+
+                // Pistas de subtítulos
+                info.subs.forEachIndexed { i, s ->
+                    val lang = MkvInspector.nombreIdioma(s.idioma)
+                    val codec = MkvInspector.nombreCodec(s.codecId)
+                    val fila = crearFilaPistaV3(
+                        "#A78BFA", "#2EA78BFA", "#3DA78BFA",
+                        "$lang · $codec", s.nombre, s.isDefault, s.isForced,
+                        badgeDelayMs = 400L + i * 90L
+                    )
+                    trackViews.add(fila)
+                    body.addView(fila)
+                }
+
+                if (!info.nombreSugerido.isNullOrBlank()) {
+                    val renameBox = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 16f
+                            setColor(Color.parseColor("#1438BDF8"))
+                            setStroke(1, Color.parseColor("#6638BDF8"), 10f, 8f)
+                        }
+                        setPadding(18, 13, 18, 13)
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = 4 }
+                    }
+                    renameBox.addView(TextView(this).apply {
+                        text = "Nuevo nombre"
+                        textSize = 10.2f
+                        setTextColor(Color.parseColor("#7DD3FC"))
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    renameBox.addView(TextView(this).apply {
+                        text = info.nombreSugerido
+                        textSize = 10.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.parseColor("#BAE6FD"))
+                    })
+                    body.addView(renameBox)
+                }
+            }
+
+            card.addView(body)
+
+            lateinit var ref: MkvCardRef
+            val aplicarEstado: (Boolean) -> Unit = { abrir ->
+                ref.abierta = abrir
+                card.background = UiTheme.crearCardOpaca(
+                    26f,
+                    "#FF0C1521",
+                    if (abrir) "#6B2DD4BF" else "#2894A3B8"
+                )
+                chevron.animate()
+                    .rotation(if (abrir) 180f else 0f)
+                    .setDuration(240L)
+                    .setInterpolator(DecelerateInterpolator(1.3f))
+                    .start()
+                chevron.setTextColor(if (abrir) UiTheme.accentBlue else UiTheme.textSecondary)
+
+                if (abrir) {
+                    body.visibility = View.VISIBLE
+                    trackViews.forEachIndexed { ti, tv ->
+                        tv.alpha = 0f
+                        tv.translationX = -16f
+                        tv.animate()
+                            .alpha(1f)
+                            .translationX(0f)
+                            .setStartDelay((ti * 38L).coerceAtMost(240L))
+                            .setDuration(220L)
+                            .setInterpolator(DecelerateInterpolator(1.4f))
+                            .start()
+                    }
+                } else {
+                    body.visibility = View.GONE
+                }
+            }
+
+            ref = MkvCardRef(card, body, chevron, false, aplicarEstado)
+            mkvCardRefs.add(ref)
+
+            head.setOnClickListener {
+                aplicarEstado(!ref.abierta)
+            }
+
+            // Abrir solo la primera tarjeta por defecto
+            if (index == 0) {
+                aplicarEstado(true)
+            }
+
+            contenedorMkvCards.addView(card)
+
+            val delay = (index.coerceAtMost(10) * 55L)
+            card.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setStartDelay(delay)
+                .setDuration(280L)
+                .setInterpolator(DecelerateInterpolator(1.4f))
+                .withLayer()
+                .start()
+        }
+    }
+
     private fun obtenerVideosMkvActuales(ruta: String, file: File, marcados: List<File>): List<File> {
         val fuente = when {
             marcados.isNotEmpty() -> marcados
@@ -853,6 +1339,7 @@ class MainActivity : AppCompatActivity() {
     private fun ejecutarRenombrarMkv() {
         val baseName = etNombreMkv.text.toString().trim()
         if (baseName.isEmpty()) {
+            limpiarTarjetasMkv()
             actualizarEstadoTab(2, "Falta nombre base", "Escribí un nombre base (ej. Vinland Saga) antes de renombrar.")
             return
         }
@@ -862,6 +1349,7 @@ class MainActivity : AppCompatActivity() {
         val marcados = listaActual().filter { it.checkBox.isChecked }.map { it.file }
         val videos = obtenerVideosMkvActuales(ruta, file, marcados)
         if (videos.isEmpty()) {
+            limpiarTarjetasMkv()
             actualizarEstadoTab(2, "Sin MKV", "No hay archivos .mkv seleccionados o en $ruta")
             return
         }
@@ -888,6 +1376,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             runOnUiThread {
+                limpiarTarjetasMkv()
                 renderizarListaTab(2)
                 actualizarEstadoTab(
                     2,
@@ -975,6 +1464,10 @@ class MainActivity : AppCompatActivity() {
         val st = estadosPorTab[tab]
         tvEstadoTitulo.text = st.titulo
         tvLog.text = st.log
+        val mostrarCards = tab == 2 && contenedorMkvCards.childCount > 0
+        contenedorMkvCards.visibility = if (mostrarCards) View.VISIBLE else View.GONE
+        btnToggleMkv.visibility = if (mostrarCards) View.VISIBLE else View.GONE
+        tvLog.visibility = if (mostrarCards) View.GONE else View.VISIBLE
         layoutProgresoExtraccion.visibility = if (st.progresoVisible) View.VISIBLE else View.GONE
         barraProgresoExtraccion.progress = st.progresoPct
         tvProgresoPct.text = "${st.progresoPct}%"
@@ -1093,17 +1586,23 @@ class MainActivity : AppCompatActivity() {
             2 -> {
                 val videos = obtenerVideosMkvActuales(ruta, file, marcados)
                 if (videos.isEmpty()) {
+                    limpiarTarjetasMkv()
                     actualizarEstadoTab(2, "Sin MKV", "No se encontraron archivos .mkv en $ruta")
                 } else {
-                    actualizarEstadoTab(2, "Analizando ${videos.size} MKV...", "Leyendo video, audio, subtítulos y duración...")
+                    limpiarTarjetasMkv()
+                    actualizarEstadoTab(2, "Analizando ${videos.size} MKV...", "Leyendo pistas, títulos internos y metadatos...")
                     lifecycleScope.launch(Dispatchers.IO) {
                         val baseName = etNombreMkv.text.toString().trim()
                         val totalTemp = etTotalTemporada.text.toString().trim()
-                        val bloques = videos.map { vid ->
+                        val resultados = videos.map { vid ->
                             val sugerido = if (baseName.isNotEmpty()) construirNombreMkv(baseName, vid, totalTemp) else null
-                            MkvInspector.analizar(vid, sugerido)
+                            MkvInspector.analizarInfo(vid, sugerido)
                         }
-                        actualizarEstadoTab(2, "MKV analizados (${videos.size})", bloques.joinToString("\n\n"))
+                        runOnUiThread {
+                            if (tabActual == 2) {
+                                mostrarTarjetasMkvAnimadas(resultados)
+                            }
+                        }
                     }
                 }
             }
@@ -1267,6 +1766,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        detenerAnimadoresPulso()
         super.onDestroy()
         mainHandler.removeCallbacksAndMessages(null)
     }
