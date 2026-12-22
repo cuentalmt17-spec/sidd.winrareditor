@@ -24,7 +24,17 @@ object MkvInspector {
         val sampleRate: Double = 0.0
     )
 
-    private fun nombreIdioma(codigo: String?): String = when (codigo?.lowercase(Locale.ROOT)) {
+    data class MkvInfo(
+        val file: File,
+        val meta: String,
+        val videos: List<MkvTrack>,
+        val audios: List<MkvTrack>,
+        val subs: List<MkvTrack>,
+        val nombreSugerido: String? = null,
+        val error: String? = null
+    )
+
+    fun nombreIdioma(codigo: String?): String = when (codigo?.lowercase(Locale.ROOT)) {
         "spa", "es", "es-419", "es-mx", "lat" -> "Español"
         "jpn", "ja" -> "Japonés"
         "eng", "en" -> "Inglés"
@@ -38,7 +48,7 @@ object MkvInspector {
         else -> codigo.uppercase(Locale.ROOT)
     }
 
-    private fun nombreCodec(codecId: String?): String {
+    fun nombreCodec(codecId: String?): String {
         val raw = codecId?.uppercase(Locale.ROOT) ?: return "?"
         return when {
             raw.contains("AVC") || raw.contains("H264") -> "H.264"
@@ -80,7 +90,7 @@ object MkvInspector {
         }
     }
 
-    private fun canalesTexto(ch: Int): String = when (ch) {
+    fun canalesTexto(ch: Int): String = when (ch) {
         1 -> "1.0"
         2 -> "2.0"
         6 -> "5.1"
@@ -128,7 +138,6 @@ object MkvInspector {
                 if (pos >= end) return -1L
                 value = (value shl 8) or (buf[pos++].toLong() and 0xFF)
             }
-            // Valor inválido o demasiado grande para el buffer
             return if (value < 0L || value > (end - pos).toLong()) -1L else value
         }
 
@@ -348,7 +357,7 @@ object MkvInspector {
         return if (f.isNotEmpty()) "  [${f.joinToString("/")}]" else ""
     }
 
-    fun analizar(archivo: File, nombreSugerido: String? = null): String {
+    fun analizarInfo(archivo: File, nombreSugerido: String? = null): MkvInfo {
         return try {
             val ebml = leerTracksEbml(archivo)
             val tracks = if (ebml.isNotEmpty()) ebml else leerTracksFallback(archivo)
@@ -363,57 +372,76 @@ object MkvInspector {
             val meta = listOfNotNull(tamano, if (durMs > 0) formatearDuracion(durMs) else null, bitrateStr)
                 .joinToString(" · ")
 
-            val videos = tracks.filter { it.tipo == 1 }
-            val audios = tracks.filter { it.tipo == 2 }
-            val subs = tracks.filter { it.tipo == 17 }
-
-            val sb = StringBuilder()
-            sb.appendLine("▸ ${archivo.name}")
-            sb.appendLine("  $meta")
-            sb.appendLine("  ────────────────────────────")
-
-            if (videos.isNotEmpty()) {
-                videos.forEachIndexed { i, v ->
-                    val res = if (v.width > 0 && v.height > 0) "${v.width}x${v.height}" else "?"
-                    val codec = nombreCodec(v.codecId)
-                    val title = v.nombre?.let { "\n      «$it»" } ?: ""
-                    sb.appendLine("  V${i + 1}  $codec · $res${flagsTexto(v)}$title")
-                }
-            }
-
-            if (audios.isNotEmpty()) {
-                audios.forEachIndexed { i, a ->
-                    val lang = nombreIdioma(a.idioma)
-                    val codec = nombreCodec(a.codecId)
-                    val ch = canalesTexto(a.channels)
-                    val hz = if (a.sampleRate > 0) "${(a.sampleRate / 1000).toInt()}kHz" else ""
-                    val specs = listOf(codec, ch, hz).filter { it.isNotBlank() }.joinToString(" ")
-                    val title = a.nombre?.let { "\n      «$it»" } ?: ""
-                    sb.appendLine("  A${i + 1}  $lang · $specs${flagsTexto(a)}$title")
-                }
-            } else {
-                sb.appendLine("  Audio: no detectado")
-            }
-
-            if (subs.isNotEmpty()) {
-                subs.forEachIndexed { i, s ->
-                    val lang = nombreIdioma(s.idioma)
-                    val codec = nombreCodec(s.codecId)
-                    val title = s.nombre?.let { "\n      «$it»" } ?: ""
-                    sb.appendLine("  S${i + 1}  $lang · $codec${flagsTexto(s)}$title")
-                }
-            } else {
-                sb.appendLine("  Subs: ninguno")
-            }
-
-            if (!nombreSugerido.isNullOrBlank()) {
-                sb.appendLine("  ────────────────────────────")
-                sb.appendLine("  ↳ $nombreSugerido")
-            }
-
-            sb.toString().trimEnd()
+            MkvInfo(
+                file = archivo,
+                meta = meta,
+                videos = tracks.filter { it.tipo == 1 },
+                audios = tracks.filter { it.tipo == 2 },
+                subs = tracks.filter { it.tipo == 17 },
+                nombreSugerido = nombreSugerido,
+                error = null
+            )
         } catch (e: Exception) {
-            "▸ ${archivo.name}\n  Error leyendo MKV: ${e.message}"
+            MkvInfo(
+                file = archivo,
+                meta = "",
+                videos = emptyList(),
+                audios = emptyList(),
+                subs = emptyList(),
+                nombreSugerido = nombreSugerido,
+                error = "Error leyendo MKV: ${e.message}"
+            )
         }
+    }
+
+    fun analizar(archivo: File, nombreSugerido: String? = null): String {
+        val info = analizarInfo(archivo, nombreSugerido)
+        if (info.error != null) return "▸ ${archivo.name}\n  ${info.error}"
+
+        val sb = StringBuilder()
+        sb.appendLine("▸ ${info.file.name}")
+        sb.appendLine("  ${info.meta}")
+        sb.appendLine("  ────────────────────────────")
+
+        if (info.videos.isNotEmpty()) {
+            info.videos.forEachIndexed { i, v ->
+                val res = if (v.width > 0 && v.height > 0) "${v.width}x${v.height}" else "?"
+                val codec = nombreCodec(v.codecId)
+                val title = v.nombre?.let { "\n      «$it»" } ?: ""
+                sb.appendLine("  V${i + 1}  $codec · $res${flagsTexto(v)}$title")
+            }
+        }
+
+        if (info.audios.isNotEmpty()) {
+            info.audios.forEachIndexed { i, a ->
+                val lang = nombreIdioma(a.idioma)
+                val codec = nombreCodec(a.codecId)
+                val ch = canalesTexto(a.channels)
+                val hz = if (a.sampleRate > 0) "${(a.sampleRate / 1000).toInt()}kHz" else ""
+                val specs = listOf(codec, ch, hz).filter { it.isNotBlank() }.joinToString(" ")
+                val title = a.nombre?.let { "\n      «$it»" } ?: ""
+                sb.appendLine("  A${i + 1}  $lang · $specs${flagsTexto(a)}$title")
+            }
+        } else {
+            sb.appendLine("  Audio: no detectado")
+        }
+
+        if (info.subs.isNotEmpty()) {
+            info.subs.forEachIndexed { i, s ->
+                val lang = nombreIdioma(s.idioma)
+                val codec = nombreCodec(s.codecId)
+                val title = s.nombre?.let { "\n      «$it»" } ?: ""
+                sb.appendLine("  S${i + 1}  $lang · $codec${flagsTexto(s)}$title")
+            }
+        } else {
+            sb.appendLine("  Subs: ninguno")
+        }
+
+        if (!info.nombreSugerido.isNullOrBlank()) {
+            sb.appendLine("  ────────────────────────────")
+            sb.appendLine("  ↳ ${info.nombreSugerido}")
+        }
+
+        return sb.toString().trimEnd()
     }
 }
