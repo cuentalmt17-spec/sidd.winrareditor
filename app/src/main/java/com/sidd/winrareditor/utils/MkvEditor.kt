@@ -2,8 +2,8 @@ package com.sidd.winrareditor.utils
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
-import com.arthenica.ffmpegkit.FFmpegKit
-import com.arthenica.ffmpegkit.ReturnCode
+import com.antonkarpenko.ffmpegkit.FFmpegKit
+import com.antonkarpenko.ffmpegkit.ReturnCode
 import java.io.File
 import java.util.Locale
 
@@ -68,7 +68,7 @@ object MkvEditor {
     }
 
     /**
-     * Extrae 8 segundos de una pista de audio (arrancando desde el seg 15 si el video dura más de 40s)
+     * Extrae 8 segundos de una pista de audio (arrancando desde el seg 20 si el video dura más de 45s)
      * para reproducir como vista previa en el diálogo.
      */
     fun extraerClipAudioPreview(
