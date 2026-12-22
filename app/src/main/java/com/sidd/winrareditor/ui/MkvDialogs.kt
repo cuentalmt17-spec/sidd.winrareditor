@@ -65,7 +65,7 @@ object MkvDialogs {
         mkvFile: File,
         candidatos: List<Pair<Int, MkvInspector.MkvTrack>>
     ): List<Int>? = withContext(Dispatchers.Main) {
-        val deferred = CompletableDeferred<List<Int>?>()
+        val deferred: CompletableDeferred<List<Int>?> = CompletableDeferred()
         val mediaPlayerRef = arrayOfNulls<MediaPlayer>(1)
         val scope = CoroutineScope(Dispatchers.Main)
         val seleccionados = mutableSetOf<Int>()
@@ -198,7 +198,7 @@ object MkvDialogs {
         mkvFile: File,
         candidatos: List<Triple<Int, MkvInspector.MkvTrack, MkvEditor.SubPreview>>
     ): Map<Int, AccionSub>? = withContext(Dispatchers.Main) {
-        val deferred = CompletableDeferred?>()
+        val deferred: CompletableDeferred?> = CompletableDeferred()
         val decisiones = mutableMapOf<Int, AccionSub>()
         candidatos.forEach { (idx, _, _) -> decisiones[idx] = AccionSub.DESCARTAR }
 
@@ -280,7 +280,7 @@ object MkvDialogs {
             val rbDel = RadioButton(context).apply {
                 id = android.view.View.generateViewId()
                 text = "Borrar"
-                textSize = 10.5f
+                textSize = 10f
                 setTextColor(Color.parseColor("#F87171"))
                 buttonTintList = ColorStateList.valueOf(Color.parseColor("#F87171"))
             }
@@ -339,7 +339,7 @@ object MkvDialogs {
         info: MkvInspector.MkvInfo,
         tituloVideoSugerido: String
     ): List<MkvEditor.TrackEditConfig>? = withContext(Dispatchers.Main) {
-        val deferred = CompletableDeferred<List<MkvEditor.TrackEditConfig>?>()
+        val deferred: CompletableDeferred<List<MkvEditor.TrackEditConfig>?> = CompletableDeferred()
         val mediaPlayerRef = arrayOfNulls<MediaPlayer>(1)
         val scope = CoroutineScope(Dispatchers.Main)
 
