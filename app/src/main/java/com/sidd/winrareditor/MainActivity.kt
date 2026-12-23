@@ -32,6 +32,7 @@ import com.google.android.material.tabs.TabLayout
 import com.sidd.winrareditor.ui.Dialogs
 import com.sidd.winrareditor.ui.ExplorerDialog
 import com.sidd.winrareditor.ui.MkvCardsRenderer
+import com.sidd.winrareditor.ui.MkvDialogs
 import com.sidd.winrareditor.ui.ModoExplorador
 import com.sidd.winrareditor.ui.UiTheme
 import com.sidd.winrareditor.utils.ArchiveExtractor
@@ -57,7 +58,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etTamanoMB: EditText
     private lateinit var layoutMkvOpciones: LinearLayout
     private lateinit var etNombreMkv: EditText
-    private lateinit var etTotalTemporada: EditText
     private lateinit var btnAccion: Button
     private lateinit var btnUnir: Button
     private lateinit var btnRenombrarMkv: Button
@@ -400,22 +400,38 @@ class MainActivity : AppCompatActivity() {
         }
         contentZone.addView(etTamanoMB)
 
+        // Opciones MKV con botón discreto "Temporadas"
         layoutMkvOpciones = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = UiTheme.crearFondoGlass(26f); setPadding(24, 18, 24, 18); visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 14 }
         }
-        layoutMkvOpciones.addView(TextView(this).apply { text = "RENOMBRADO MKV (PATRÓN x.y)"; textSize = 9.5f; setTextColor(UiTheme.textSecondary); letterSpacing = 0.14f; setPadding(0, 0, 0, 8) })
+        val filaHeaderMkv = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 10)
+        }
+        filaHeaderMkv.addView(TextView(this).apply {
+            text = "RENOMBRADO MKV (PATRÓN x.y)"
+            textSize = 9.5f
+            setTextColor(UiTheme.textSecondary)
+            letterSpacing = 0.14f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        filaHeaderMkv.addView(TextView(this).apply {
+            text = "Temporadas"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(UiTheme.accentTeal)
+            setPadding(10, 2, 2, 2)
+            setOnClickListener { MkvDialogs.abrirGestorTemporadas(this@MainActivity) }
+        })
+        layoutMkvOpciones.addView(filaHeaderMkv)
+
         etNombreMkv = EditText(this).apply {
             hint = "Nombre base (ej. Vinland Saga)"; setTextColor(UiTheme.textPrimary); setHintTextColor(UiTheme.textSecondary)
             textSize = 12.5f; background = UiTheme.crearFondoInput(18f); setPadding(20, 14, 20, 14)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 }
         }
         layoutMkvOpciones.addView(etNombreMkv)
-        etTotalTemporada = EditText(this).apply {
-            hint = "Total de temporada (opcional, ej. 24 para T2+)"; setTextColor(UiTheme.textPrimary); setHintTextColor(UiTheme.textSecondary)
-            textSize = 12f; background = UiTheme.crearFondoInput(18f); setPadding(20, 14, 20, 14)
-        }
-        layoutMkvOpciones.addView(etTotalTemporada)
         contentZone.addView(layoutMkvOpciones)
 
         cbBorrarPartes = CheckBox(this).apply { text = "Borrar partes al terminar de unir"; setTextColor(UiTheme.textPrimary); visibility = View.GONE; buttonTintList = ColorStateList.valueOf(UiTheme.accentBlue); setPadding(6, 0, 0, 14) }
@@ -537,14 +553,15 @@ class MainActivity : AppCompatActivity() {
         if (baseName.isEmpty()) { mkvCardsRenderer.limpiar(); actualizarEstadoTab(2, "Falta nombre base", "Escribí un nombre base (ej. Vinland Saga)."); return }
         val videos = obtenerVideosMkv()
         if (videos.isEmpty()) { mkvCardsRenderer.limpiar(); actualizarEstadoTab(2, "Sin MKV", "No hay archivos .mkv seleccionados."); return }
-        val totalTemp = etTotalTemporada.text.toString().trim()
 
         lifecycleScope.launch(Dispatchers.IO) {
             val cambios = mutableListOf<String>()
             val listaTab2 = listasPorTab[2]
             for (original in videos) {
-                val destinoFile = FileTools.renombrarExtraido(original, MkvBatchController.construirNombreMkv(baseName, original, totalTemp))
-                if (original.renameTo(destinoFile)) {
+                val destinoNombre = MkvBatchController.construirNombreMkv(this@MainActivity, baseName, original)
+                val destinoFile = File(original.parentFile, destinoNombre)
+                val ok = if (original.absolutePath == destinoFile.absolutePath) true else original.renameTo(destinoFile)
+                if (ok) {
                     cambios.add("✓ ${original.name} → ${destinoFile.name}")
                     val idx = listaTab2.indexOfFirst { ArchiveExtractor.normalizarRuta(it.file.absolutePath) == ArchiveExtractor.normalizarRuta(original.absolutePath) }
                     if (idx >= 0) listaTab2[idx] = ItemArchivo(destinoFile, listaTab2[idx].checkBox)
@@ -561,18 +578,17 @@ class MainActivity : AppCompatActivity() {
         val videos = obtenerVideosMkv()
         if (videos.isEmpty()) { mkvCardsRenderer.limpiar(); actualizarEstadoTab(2, "Sin MKV", "No hay archivos .mkv seleccionados."); return }
         val baseName = etNombreMkv.text.toString().trim()
-        val totalTemp = etTotalTemporada.text.toString().trim()
 
         lifecycleScope.launch(Dispatchers.IO) {
             val (okCount, detalle) = if (auto) {
                 MkvBatchController.ejecutarAuto(
-                    this@MainActivity, videos, baseName, totalTemp,
+                    this@MainActivity, videos, baseName,
                     onProgreso = { txt, pct -> actualizarProgresoTab(2, true, txt, pct) },
                     onEstado = { tit, det -> actualizarEstadoTab(2, tit, det) }
                 )
             } else {
                 MkvBatchController.ejecutarManual(
-                    this@MainActivity, videos, baseName, totalTemp,
+                    this@MainActivity, videos, baseName,
                     onProgreso = { txt, pct -> actualizarProgresoTab(2, true, txt, pct) }
                 )
             }
@@ -637,9 +653,8 @@ class MainActivity : AppCompatActivity() {
                 actualizarEstadoTab(2, "Analizando ${videos.size} MKV...", "Leyendo pistas, títulos internos y metadatos...")
                 lifecycleScope.launch(Dispatchers.IO) {
                     val base = etNombreMkv.text.toString().trim()
-                    val tot = etTotalTemporada.text.toString().trim()
                     val res = videos.map { vid ->
-                        MkvInspector.analizarInfo(vid, if (base.isNotEmpty()) MkvBatchController.construirNombreMkv(base, vid, tot) else null)
+                        MkvInspector.analizarInfo(vid, if (base.isNotEmpty()) MkvBatchController.construirNombreMkv(this@MainActivity, base, vid) else null)
                     }
                     runOnUiThread {
                         if (tabActual == 2) {
