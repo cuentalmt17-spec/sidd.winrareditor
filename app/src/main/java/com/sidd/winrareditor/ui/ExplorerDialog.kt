@@ -37,6 +37,25 @@ object ExplorerDialog {
         }
     }
 
+    /**
+     * Detecta automáticamente almacenamiento interno + cualquier USB / SD montado en /storage/.
+     */
+    fun obtenerAlmacenamientos(): List<Pair<String, File>> {
+        val resultado = mutableListOf<Pair<String, File>>()
+        val interno = File("/storage/emulated/0")
+        if (interno.exists() && interno.canRead()) {
+            resultado.add("Interno" to interno)
+        }
+        val storageDir = File("/storage")
+        storageDir.listFiles()?.sortedBy { it.name.lowercase() }?.forEach { dir ->
+            val name = dir.name
+            if (dir.isDirectory && name != "emulated" && name != "self" && dir.canRead()) {
+                resultado.add("USB ($name)" to dir)
+            }
+        }
+        return resultado.ifEmpty { listOf("Interno" to File("/sdcard")) }
+    }
+
     fun abrirExplorador(
         context: Context,
         carpetaInicial: File,
@@ -50,7 +69,7 @@ object ExplorerDialog {
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiTheme.crearFondoDialog()
+            background = UiTheme.crearFondoDialog(28f)
             setPadding(36, 34, 36, 30)
         }
 
@@ -80,6 +99,21 @@ object ExplorerDialog {
         filaEncabezado.addView(tvContador)
         card.addView(filaEncabezado)
 
+        // Barra automática de almacenamientos (solo muestra USB/SD si está conectado)
+        val filaAlmacenamientos = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, 10)
+        }
+        val scrollAlmac = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 4 }
+            addView(filaAlmacenamientos)
+        }
+        card.addView(scrollAlmac)
+
         val tvRutaExp = TextView(context).apply {
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
@@ -102,7 +136,7 @@ object ExplorerDialog {
             isAllCaps = false
             textSize = 12f
             setTextColor(UiTheme.textPrimary)
-            background = UiTheme.crearCardOpaca(16f, "#FF162032", "#4D94A3B8")
+            background = UiTheme.crearCardOpaca(14f, "#FF162032", "#4D94A3B8")
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 78).apply { marginEnd = 10 }
             setPadding(20, 0, 24, 0)
             UiTheme.aplicarIcono(context, this, R.drawable.ic_arrow_back_minimal, sizeDp = 16, paddingDp = 6)
@@ -112,7 +146,7 @@ object ExplorerDialog {
             isAllCaps = false
             textSize = 12f
             setTextColor(UiTheme.accentTeal)
-            background = UiTheme.crearCardOpaca(16f, "#FF0F292B", "#4D2DD4BF")
+            background = UiTheme.crearCardOpaca(14f, "#FF0F292B", "#4D2DD4BF")
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 78)
             setPadding(20, 0, 24, 0)
             visibility = if (soloCarpetas) View.VISIBLE else View.GONE
@@ -128,7 +162,42 @@ object ExplorerDialog {
             addView(listaContainer)
         })
 
-        fun renderizarDir() {
+        lateinit var renderizarDir: () -> Unit
+
+        fun renderizarAlmacenamientos() {
+            filaAlmacenamientos.removeAllViews()
+            val vols = obtenerAlmacenamientos()
+            scrollAlmac.visibility = if (vols.size > 1) View.VISIBLE else View.GONE
+            val rutaNormActual = ArchiveExtractor.normalizarRuta(dirActual.absolutePath)
+            vols.forEach { (etiqueta, dir) ->
+                val rutaVol = ArchiveExtractor.normalizarRuta(dir.absolutePath)
+                val activo = rutaNormActual.startsWith(rutaVol, ignoreCase = true)
+                filaAlmacenamientos.addView(Button(context).apply {
+                    text = etiqueta
+                    isAllCaps = false
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(if (activo) UiTheme.accentTeal else UiTheme.textSecondary)
+                    background = UiTheme.crearCardOpaca(
+                        12f,
+                        if (activo) "#FF0F292B" else "#FF111827",
+                        if (activo) "#802DD4BF" else "#3394A3B8"
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        66
+                    ).apply { marginEnd = 8 }
+                    setPadding(22, 0, 22, 0)
+                    setOnClickListener {
+                        dirActual = dir
+                        renderizarDir()
+                    }
+                })
+            }
+        }
+
+        renderizarDir = {
+            renderizarAlmacenamientos()
             val rutaLimpia = ArchiveExtractor.normalizarRuta(dirActual.absolutePath)
             tvRutaExp.text = "▸ $rutaLimpia"
             listaContainer.removeAllViews()
@@ -151,7 +220,7 @@ object ExplorerDialog {
                 val filaDir = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = UiTheme.crearCardOpaca(16f, "#FF111827", "#2694A3B8")
+                    background = UiTheme.crearCardOpaca(14f, "#FF111827", "#2694A3B8")
                     setPadding(18, 14, 18, 14)
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 }
                     setOnClickListener { dirActual = c; renderizarDir() }
@@ -187,7 +256,7 @@ object ExplorerDialog {
                 val fila = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = UiTheme.crearCardOpaca(16f, "#FF0E1D24", "#402DD4BF")
+                    background = UiTheme.crearCardOpaca(14f, "#FF0E1D24", "#402DD4BF")
                     setPadding(14, 12, 18, 12)
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 }
                 }
@@ -261,7 +330,7 @@ object ExplorerDialog {
             isAllCaps = false
             textSize = 12.5f
             setTextColor(UiTheme.textSecondary)
-            background = UiTheme.crearCardOpaca(18f, "#FF162032", "#3394A3B8")
+            background = UiTheme.crearCardOpaca(14f, "#FF162032", "#3394A3B8")
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 90).apply { marginEnd = 10 }
             setPadding(26, 0, 26, 0)
             setOnClickListener { dialog.dismiss() }
@@ -272,7 +341,7 @@ object ExplorerDialog {
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
-            background = UiTheme.crearBotonPrincipal(18f)
+            background = UiTheme.crearBotonPrincipal(14f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 90)
             setPadding(28, 0, 28, 0)
             setOnClickListener { onConfirmar(dirActual, marcados.toList()); dialog.dismiss() }
@@ -285,7 +354,7 @@ object ExplorerDialog {
     fun mostrarNuevaCarpeta(context: Context, dirActual: File, onCreada: (File) -> Unit) {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiTheme.crearFondoDialog()
+            background = UiTheme.crearFondoDialog(28f)
             setPadding(44, 38, 44, 32)
         }
         val filaTitulo = LinearLayout(context).apply {
@@ -310,7 +379,7 @@ object ExplorerDialog {
             setTextColor(UiTheme.textPrimary)
             setHintTextColor(UiTheme.textSecondary)
             textSize = 13.5f
-            background = UiTheme.crearFondoInput(18f)
+            background = UiTheme.crearFondoInput(14f)
             setPadding(24, 18, 24, 18)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 22 }
         }
@@ -329,7 +398,7 @@ object ExplorerDialog {
             isAllCaps = false
             textSize = 12.5f
             setTextColor(UiTheme.textSecondary)
-            background = UiTheme.crearFondoGlass(16f, Color.parseColor("#3394A3B8"))
+            background = UiTheme.crearFondoGlass(14f, Color.parseColor("#3394A3B8"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 86).apply { marginEnd = 10 }
             setPadding(24, 0, 24, 0)
             setOnClickListener { dialog.dismiss() }
@@ -340,7 +409,7 @@ object ExplorerDialog {
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
-            background = UiTheme.crearBotonPrincipal(16f)
+            background = UiTheme.crearBotonPrincipal(14f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 86)
             setPadding(28, 0, 28, 0)
             setOnClickListener {
@@ -363,12 +432,12 @@ object ExplorerDialog {
     ) {
         val rutasValidas = ArchiveExtractor.filtrarRutasExistentes(rutas)
         if (rutasValidas.isEmpty()) {
-            Toast.makeText(context, "No hay carpetas guardadas disponibles.", Toast.LENGTH_SHORT).show()
+            UiTheme.mostrarAlertaFlotante(context, "No hay carpetas guardadas", "warn")
             return
         }
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiTheme.crearFondoDialog()
+            background = UiTheme.crearFondoDialog(28f)
             setPadding(36, 34, 36, 28)
         }
         card.addView(TextView(context).apply {
@@ -389,7 +458,7 @@ object ExplorerDialog {
             val item = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = UiTheme.crearCardOpaca(16f, "#FF111827", "#2694A3B8")
+                background = UiTheme.crearCardOpaca(14f, "#FF111827", "#2694A3B8")
                 setPadding(20, 16, 20, 16)
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 }
                 setOnClickListener { onSeleccionar(r); dialog.dismiss() }
@@ -419,7 +488,7 @@ object ExplorerDialog {
             isAllCaps = false
             textSize = 12.5f
             setTextColor(UiTheme.textSecondary)
-            background = UiTheme.crearFondoGlass(16f, Color.parseColor("#3394A3B8"))
+            background = UiTheme.crearFondoGlass(14f, Color.parseColor("#3394A3B8"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 86)
             setPadding(28, 0, 28, 0)
             setOnClickListener { dialog.dismiss() }
