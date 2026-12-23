@@ -6,22 +6,37 @@ import java.io.File
 
 object MkvBatchController {
 
-    fun construirNombreMkv(baseName: String, archivo: File, totalTemporada: String): String {
-        val patron = Regex("""(\d+)\.(\d+)""")
-        val match = patron.find(archivo.nameWithoutExtension)
+    private val patronEp = Regex("""(\d+)\.(\d+)(?:\[([^\]]+)\])?""")
+
+    fun construirNombreMkv(context: Context, baseName: String, archivo: File): String {
+        val baseLimpio = baseName.trim()
         val ext = archivo.extension.lowercase()
-        if (match == null) return "$baseName ${archivo.nameWithoutExtension}.$ext"
+        val match = patronEp.find(archivo.nameWithoutExtension)
+
+        // Películas (sin patrón x.y): reemplaza todo lo que está antes de la extensión
+        if (match == null) {
+            return if (ext.isNotEmpty()) "$baseLimpio.$ext" else baseLimpio
+        }
+
         val temporada = match.groupValues[1].toIntOrNull() ?: 1
-        val episodio = match.groupValues[2]
-        val sufijoTotal = if (temporada >= 2 && totalTemporada.isNotBlank()) "[$totalTemporada]" else ""
-        return "$baseName $temporada.$episodio$sufijoTotal.$ext"
+        val episodioStr = match.groupValues[2]
+        val episodioNum = episodioStr.toIntOrNull() ?: 0
+        val corcheteOriginal = match.groupValues.getOrNull(3)?.trim().orEmpty()
+
+        val acumuladoDb = AnimeSeasonsDb.calcularAcumulado(context, baseLimpio, temporada, episodioNum)
+        val sufijo = when {
+            acumuladoDb != null -> "[$acumuladoDb]"
+            corcheteOriginal.isNotEmpty() -> "[$corcheteOriginal]"
+            else -> ""
+        }
+
+        return "$baseLimpio $temporada.$episodioStr$sufijo.$ext"
     }
 
     suspend fun ejecutarAuto(
         context: Context,
         videos: List<File>,
         baseName: String,
-        totalTemp: String,
         onProgreso: (texto: String, pct: Int) -> Unit,
         onEstado: (titulo: String, detalle: String) -> Unit
     ): Pair<Int, String> {
@@ -34,7 +49,7 @@ object MkvBatchController {
                 reporte.add("✕ ${vid.name} (${info.error})")
                 continue
             }
-            val nombreFinal = if (baseName.isNotEmpty()) construirNombreMkv(baseName, vid, totalTemp) else vid.name
+            val nombreFinal = if (baseName.isNotEmpty()) construirNombreMkv(context, baseName, vid) else vid.name
             val tituloVideo = nombreFinal.substringBeforeLast('.')
 
             // --- AUDIO ---
@@ -129,7 +144,6 @@ object MkvBatchController {
         context: Context,
         videos: List<File>,
         baseName: String,
-        totalTemp: String,
         onProgreso: (texto: String, pct: Int) -> Unit
     ): Pair<Int, String> {
         val reporte = mutableListOf<String>()
@@ -141,7 +155,7 @@ object MkvBatchController {
                 reporte.add("✕ ${vid.name} (${info.error})")
                 continue
             }
-            val nombreFinal = if (baseName.isNotEmpty()) construirNombreMkv(baseName, vid, totalTemp) else vid.name
+            val nombreFinal = if (baseName.isNotEmpty()) construirNombreMkv(context, baseName, vid) else vid.name
             val tituloVideo = nombreFinal.substringBeforeLast('.')
 
             val configs = MkvDialogs.editarMkvManual(context, info, tituloVideo)
