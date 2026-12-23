@@ -13,7 +13,6 @@ object MkvBatchController {
         val ext = archivo.extension.lowercase()
         val match = patronEp.find(archivo.nameWithoutExtension)
 
-        // Películas (sin patrón x.y): reemplaza todo lo que está antes de la extensión
         if (match == null) {
             return if (ext.isNotEmpty()) "$baseLimpio.$ext" else baseLimpio
         }
@@ -146,10 +145,13 @@ object MkvBatchController {
         baseName: String,
         onProgreso: (texto: String, pct: Int) -> Unit
     ): Pair<Int, String> {
-        val reporte = mutableListOf<String>()
-        var okCount = 0
+        data class TareaPendiente(val vid: File, val nombreFinal: String, val configs: List<MkvEditor.TrackEditConfig>)
 
-        for ((idxVid, vid) in videos.withIndex()) {
+        val reporte = mutableListOf<String>()
+        val pendientes = mutableListOf<TareaPendiente>()
+        var canceladoTotal = false
+
+        for (vid in videos) {
             val info = MkvInspector.analizarInfo(vid)
             if (info.error != null) {
                 reporte.add("✕ ${vid.name} (${info.error})")
@@ -158,22 +160,48 @@ object MkvBatchController {
             val nombreFinal = if (baseName.isNotEmpty()) construirNombreMkv(context, baseName, vid) else vid.name
             val tituloVideo = nombreFinal.substringBeforeLast('.')
 
-            val configs = MkvDialogs.editarMkvManual(context, info, tituloVideo)
-            if (configs == null) {
-                reporte.add("⊘ ${vid.name} (omitido)")
-                continue
+            when (val res = MkvDialogs.editarMkvManual(context, info, tituloVideo)) {
+                is MkvDialogs.ResultadoManual.Aplicar -> {
+                    pendientes.add(TareaPendiente(vid, nombreFinal, res.configs))
+                }
+                is MkvDialogs.ResultadoManual.Omitir -> {
+                    reporte.add("⊘ ${vid.name} (omitido)")
+                }
+                is MkvDialogs.ResultadoManual.Cancelar -> {
+                    if (pendientes.isEmpty()) {
+                        reporte.add("⊘ Edición cancelada.")
+                        canceladoTotal = true
+                        break
+                    } else {
+                        val cancelarTodo = MkvDialogs.confirmarCancelarCambios(context, pendientes.size)
+                        if (cancelarTodo) {
+                            reporte.add("⊘ Edición cancelada (sin aplicar cambios).")
+                            canceladoTotal = true
+                        } else {
+                            reporte.add("⊘ Se canceló el resto; aplicando ${pendientes.size} cambio(s) ya seleccionados.")
+                        }
+                        break
+                    }
+                }
             }
+        }
 
-            val salida = File(vid.parentFile, nombreFinal)
-            onProgreso("Manual ${idxVid + 1}/${videos.size}: ${vid.name}", 0)
-            val ok = MkvEditor.aplicarEdicion(vid, salida, configs) { pct ->
-                onProgreso("Manual ${idxVid + 1}/${videos.size}: ${vid.name}", pct)
+        if (canceladoTotal || pendientes.isEmpty()) {
+            return 0 to reporte.joinToString("\n").ifBlank { "⊘ Sin cambios aplicados." }
+        }
+
+        var okCount = 0
+        for ((idx, tarea) in pendientes.withIndex()) {
+            val salida = File(tarea.vid.parentFile, tarea.nombreFinal)
+            onProgreso("Manual ${idx + 1}/${pendientes.size}: ${tarea.vid.name}", 0)
+            val ok = MkvEditor.aplicarEdicion(tarea.vid, salida, tarea.configs) { pct ->
+                onProgreso("Manual ${idx + 1}/${pendientes.size}: ${tarea.vid.name}", pct)
             }
             if (ok) {
                 okCount++
-                reporte.add("✓ ${vid.name} → $nombreFinal")
+                reporte.add("✓ ${tarea.vid.name} → ${tarea.nombreFinal}")
             } else {
-                reporte.add("✕ ${vid.name} (falló remux)")
+                reporte.add("✕ ${tarea.vid.name} (falló remux)")
             }
         }
         return okCount to reporte.joinToString("\n")
