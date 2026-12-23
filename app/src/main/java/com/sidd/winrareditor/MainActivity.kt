@@ -400,7 +400,7 @@ class MainActivity : AppCompatActivity() {
         }
         contentZone.addView(etTamanoMB)
 
-        // Opciones MKV con botón discreto "Temporadas"
+        // Opciones MKV con botón pill "Temporadas"
         layoutMkvOpciones = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = UiTheme.crearFondoGlass(26f); setPadding(24, 18, 24, 18); visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 14 }
@@ -417,12 +417,18 @@ class MainActivity : AppCompatActivity() {
             letterSpacing = 0.14f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        filaHeaderMkv.addView(TextView(this).apply {
+        filaHeaderMkv.addView(Button(this).apply {
             text = "Temporadas"
+            isAllCaps = false
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.accentTeal)
-            setPadding(10, 2, 2, 2)
+            background = UiTheme.crearCardOpaca(12f, "#FF0F292B", "#662DD4BF")
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                64
+            )
+            setPadding(22, 0, 22, 0)
             setOnClickListener { MkvDialogs.abrirGestorTemporadas(this@MainActivity) }
         })
         layoutMkvOpciones.addView(filaHeaderMkv)
