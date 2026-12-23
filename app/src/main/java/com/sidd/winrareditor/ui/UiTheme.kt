@@ -5,10 +5,15 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
@@ -25,9 +30,11 @@ object UiTheme {
     val textPrimary = Color.parseColor("#F1F5F9")
     val textSecondary = Color.parseColor("#94A3B8")
 
-    fun crearFondoDialog(): GradientDrawable = GradientDrawable().apply {
+    private var blurCount = 0
+
+    fun crearFondoDialog(cornerRadius: Float = 28f): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = 38f
+        this.cornerRadius = cornerRadius
         setColor(dialogBg)
         setStroke(2, Color.parseColor("#4D38BDF8"))
     }
@@ -78,18 +85,90 @@ object UiTheme {
         view.compoundDrawablePadding = (paddingDp * density).toInt()
     }
 
-    fun aplicarBlurDialog(context: Context, dialog: AlertDialog) {
+    fun aplicarBlurDialog(context: Context, dialog: AlertDialog, onDismissExtra: (() -> Unit)? = null) {
         dialog.window?.setDimAmount(0.58f)
         val rootView: View? = (context as? Activity)?.window?.decorView?.rootView
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && rootView != null) {
             dialog.setOnShowListener {
-                rootView.setRenderEffect(
-                    RenderEffect.createBlurEffect(18f, 18f, Shader.TileMode.CLAMP)
-                )
+                blurCount++
+                if (blurCount == 1) {
+                    rootView.setRenderEffect(
+                        RenderEffect.createBlurEffect(18f, 18f, Shader.TileMode.CLAMP)
+                    )
+                }
             }
             dialog.setOnDismissListener {
-                rootView.setRenderEffect(null)
+                blurCount = (blurCount - 1).coerceAtLeast(0)
+                if (blurCount == 0) {
+                    rootView.setRenderEffect(null)
+                }
+                onDismissExtra?.invoke()
             }
+        } else if (onDismissExtra != null) {
+            dialog.setOnDismissListener { onDismissExtra.invoke() }
         }
+    }
+
+    fun limpiarBlurForzado(context: Context) {
+        blurCount = 0
+        val rootView: View? = (context as? Activity)?.window?.decorView?.rootView
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && rootView != null) {
+            rootView.setRenderEffect(null)
+        }
+    }
+
+    /**
+     * Alerta flotante semitransparente con parpadeo suave arriba del cartel activo.
+     * tipo: "info", "success", "warn", "delete"
+     */
+    fun mostrarAlertaFlotante(
+        context: Context,
+        mensaje: String,
+        tipo: String = "info"
+    ) {
+        val activity = context as? Activity ?: return
+        val decor = activity.window?.decorView as? ViewGroup ?: return
+        val (strokeHex, textHex) = when (tipo) {
+            "success" -> "#802DD4BF" to "#2DD4BF"
+            "warn" -> "#80FBBF24" to "#FBBF24"
+            "delete" -> "#80F87171" to "#F87171"
+            else -> "#8038BDF8" to "#F1F5F9"
+        }
+
+        val badge = TextView(context).apply {
+            text = mensaje
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(textHex))
+            background = crearCardOpaca(16f, "#CC0B1422", strokeHex)
+            setPadding(32, 18, 32, 18)
+            gravity = Gravity.CENTER
+            alpha = 0f
+            elevation = 40f
+        }
+
+        val lp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            topMargin = (96 * context.resources.displayMetrics.density).toInt()
+        }
+
+        decor.addView(badge, lp)
+        badge.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(220L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                badge.animate().alpha(0.65f).setDuration(260L).withEndAction {
+                    badge.animate().alpha(1f).setDuration(260L).withEndAction {
+                        badge.animate().alpha(0f).setStartDelay(1050L).setDuration(300L).withEndAction {
+                            decor.removeView(badge)
+                        }.start()
+                    }.start()
+                }.start()
+            }.start()
     }
 }
