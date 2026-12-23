@@ -28,16 +28,22 @@ object MkvDialogs {
 
     enum class AccionSub { FORZADA, NORMAL, DESCARTAR }
 
+    sealed class ResultadoManual {
+        data class Aplicar(val configs: List<MkvEditor.TrackEditConfig>) : ResultadoManual()
+        data object Omitir : ResultadoManual()
+        data object Cancelar : ResultadoManual()
+    }
+
     private fun animarEntrada(vista: View) {
         vista.alpha = 0f
-        vista.scaleX = 0.94f
-        vista.scaleY = 0.94f
+        vista.scaleX = 0.95f
+        vista.scaleY = 0.95f
         vista.animate()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(220L)
-            .setInterpolator(DecelerateInterpolator(1.4f))
+            .setDuration(200L)
+            .setInterpolator(DecelerateInterpolator(1.35f))
             .start()
     }
 
@@ -77,8 +83,65 @@ object MkvDialogs {
     }
 
     /**
-     * Cartel aparte con difuminado de fondo para ver TODAS las líneas de un subtítulo.
+     * Confirmación al presionar Cancelar cuando ya hay cambios seleccionados.
+     * Devuelve true si el usuario elige "Sí" (cancelar todo), false si elige "No" (aplicar los ya elegidos).
      */
+    suspend fun confirmarCancelarCambios(context: Context, cantidad: Int): Boolean =
+        withContext(Dispatchers.Main) {
+            val deferred = CompletableDeferred<Boolean>()
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = UiTheme.crearFondoDialog(20f)
+                setPadding(36, 32, 36, 26)
+            }
+            card.addView(TextView(context).apply {
+                text = "¿Desea cancelar los cambios que seleccionó?"
+                textSize = 15.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#FBBF24"))
+                setPadding(0, 0, 0, 8)
+            })
+            card.addView(TextView(context).apply {
+                text = "Ya seleccionaste cambios en $cantidad archivo(s).\n• Sí: cancela todo.\n• No: cancela el resto, pero aplica los ya elegidos."
+                textSize = 11.5f
+                setTextColor(UiTheme.textSecondary)
+                setLineSpacing(4f, 1f)
+                setPadding(0, 0, 0, 20)
+            })
+
+            val dialog = AlertDialog.Builder(context).setView(card).setCancelable(false).create()
+            dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            UiTheme.aplicarBlurDialog(context, dialog)
+
+            val pie = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+            pie.addView(Button(context).apply {
+                text = "No (aplicar)"
+                isAllCaps = false
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(UiTheme.accentTeal)
+                background = UiTheme.crearCardOpaca(12f, "#FF0F292B", "#662DD4BF")
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 82).apply { marginEnd = 10 }
+                setPadding(24, 0, 24, 0)
+                setOnClickListener { dialog.dismiss(); deferred.complete(false) }
+            })
+            pie.addView(Button(context).apply {
+                text = "Sí (cancelar todo)"
+                isAllCaps = false
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#F87171"))
+                background = UiTheme.crearCardOpaca(12f, "#FF261215", "#66F87171")
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 82)
+                setPadding(24, 0, 24, 0)
+                setOnClickListener { dialog.dismiss(); deferred.complete(true) }
+            })
+            card.addView(pie)
+            dialog.show()
+            animarEntrada(card)
+            deferred.await()
+        }
+
     fun mostrarSubCompleto(
         context: Context,
         titulo: String,
@@ -86,7 +149,7 @@ object MkvDialogs {
     ) {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiTheme.crearFondoDialog()
+            background = UiTheme.crearFondoDialog(20f)
             setPadding(36, 32, 36, 26)
         }
         card.addView(TextView(context).apply {
@@ -106,9 +169,9 @@ object MkvDialogs {
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                780
+                740
             ).apply { bottomMargin = 16 }
-            background = UiTheme.crearCardOpaca(16f, "#FF0B111B", "#38A78BFA")
+            background = UiTheme.crearCardOpaca(12f, "#FF0B111B", "#38A78BFA")
             setPadding(18, 14, 18, 14)
         }
         scroll.addView(TextView(context).apply {
@@ -132,7 +195,7 @@ object MkvDialogs {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
-            background = UiTheme.crearBotonPrincipal(16f)
+            background = UiTheme.crearBotonPrincipal(12f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 80)
             setPadding(30, 0, 30, 0)
             setOnClickListener { dialog.dismiss() }
@@ -143,21 +206,36 @@ object MkvDialogs {
     }
 
     /**
-     * Gestor local de Animes y Temporadas (botón discreto "Temporadas").
+     * Gestor de Animes y Temporadas rediseñado (esquinas más cuadradas, sin hueco vacío).
      */
     fun abrirGestorTemporadas(context: Context) {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiTheme.crearFondoDialog()
-            setPadding(36, 32, 36, 26)
+            background = UiTheme.crearFondoDialog(20f)
+            setPadding(32, 30, 32, 24)
         }
-        card.addView(TextView(context).apply {
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 4)
+        }
+        header.addView(TextView(context).apply {
             text = "Temporadas guardadas"
             textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.accentTeal)
-            setPadding(0, 0, 0, 4)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
+        val tvCount = TextView(context).apply {
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(UiTheme.accentTeal)
+            background = UiTheme.crearCardOpaca(10f, "#FF0F292B", "#4D2DD4BF")
+            setPadding(18, 6, 18, 6)
+        }
+        header.addView(tvCount)
+        card.addView(header)
+
         card.addView(TextView(context).apply {
             text = "Se usa automáticamente al renombrar T2+ (ej. 2.2 → [26])."
             textSize = 11f
@@ -168,8 +246,8 @@ object MkvDialogs {
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                560
-            ).apply { bottomMargin = 14 }
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 16 }
         }
         val listaView = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(listaView)
@@ -178,12 +256,14 @@ object MkvDialogs {
         fun renderLista() {
             listaView.removeAllViews()
             val animes = AnimeSeasonsDb.cargarTodos(context)
+            tvCount.text = animes.size.toString()
             if (animes.isEmpty()) {
                 listaView.addView(TextView(context).apply {
                     text = "Todavía no agregaste animes.\nTocá '+ Agregar Anime' para cargar uno."
                     textSize = 11.5f
                     setTextColor(UiTheme.textSecondary)
-                    setPadding(8, 24, 8, 24)
+                    background = UiTheme.crearCardOpaca(12f, "#FF0B111B", "#2694A3B8")
+                    setPadding(24, 30, 24, 30)
                     gravity = Gravity.CENTER
                 })
                 return
@@ -191,8 +271,8 @@ object MkvDialogs {
             animes.forEach { anime ->
                 val box = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = UiTheme.crearCardOpaca(16f, "#FF111827", "#382DD4BF")
-                    setPadding(18, 14, 18, 14)
+                    background = UiTheme.crearCardOpaca(12f, "#FF111827", "#382DD4BF")
+                    setPadding(20, 14, 20, 14)
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
@@ -209,7 +289,7 @@ object MkvDialogs {
                     text = resumen.ifBlank { "Sin temporadas" }
                     textSize = 11f
                     setTextColor(UiTheme.accentTeal)
-                    setPadding(0, 4, 0, 10)
+                    setPadding(0, 4, 0, 12)
                 })
                 val rowBtns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
                 rowBtns.addView(Button(context).apply {
@@ -217,11 +297,12 @@ object MkvDialogs {
                     isAllCaps = false
                     textSize = 10.5f
                     setTextColor(Color.parseColor("#F87171"))
-                    background = UiTheme.crearFondoGlass(12f, Color.parseColor("#33F87171"))
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 64).apply { marginEnd = 8 }
-                    setPadding(18, 0, 18, 0)
+                    background = UiTheme.crearCardOpaca(10f, "#FF1E1318", "#44F87171")
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 68).apply { marginEnd = 8 }
+                    setPadding(20, 0, 20, 0)
                     setOnClickListener {
                         AnimeSeasonsDb.eliminar(context, anime.nombre)
+                        UiTheme.mostrarAlertaFlotante(context, "Eliminado: ${anime.nombre}", "delete")
                         renderLista()
                     }
                 })
@@ -230,9 +311,9 @@ object MkvDialogs {
                     isAllCaps = false
                     textSize = 10.5f
                     setTextColor(UiTheme.accentBlue)
-                    background = UiTheme.crearFondoGlass(12f, Color.parseColor("#3338BDF8"))
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 64)
-                    setPadding(18, 0, 18, 0)
+                    background = UiTheme.crearCardOpaca(10f, "#FF0F1C2A", "#4438BDF8")
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 68)
+                    setPadding(20, 0, 20, 0)
                     setOnClickListener {
                         abrirEditorAnime(context, anime) { renderLista() }
                     }
@@ -254,9 +335,9 @@ object MkvDialogs {
             isAllCaps = false
             textSize = 11.5f
             setTextColor(UiTheme.textSecondary)
-            background = UiTheme.crearFondoGlass(14f, Color.parseColor("#3394A3B8"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 78).apply { marginEnd = 10 }
-            setPadding(22, 0, 22, 0)
+            background = UiTheme.crearCardOpaca(12f, "#FF162032", "#3394A3B8")
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 80).apply { marginEnd = 10 }
+            setPadding(24, 0, 24, 0)
             setOnClickListener { dialog.dismiss() }
         })
         pie.addView(Button(context).apply {
@@ -265,8 +346,8 @@ object MkvDialogs {
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
-            background = UiTheme.crearBotonPrincipal(14f)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 78)
+            background = UiTheme.crearBotonPrincipal(12f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 80)
             setPadding(24, 0, 24, 0)
             setOnClickListener {
                 abrirEditorAnime(context, null) { renderLista() }
@@ -284,37 +365,52 @@ object MkvDialogs {
     ) {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiTheme.crearFondoDialog()
-            setPadding(36, 32, 36, 26)
+            background = UiTheme.crearFondoDialog(20f)
+            setPadding(32, 30, 32, 24)
         }
         card.addView(TextView(context).apply {
             text = if (existente == null) "Nuevo anime" else "Editar anime"
-            textSize = 15.5f
+            textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.accentBlue)
             setPadding(0, 0, 0, 12)
         })
 
+        card.addView(TextView(context).apply {
+            text = "NOMBRE DEL ANIME"
+            textSize = 9.5f
+            setTextColor(UiTheme.textSecondary)
+            letterSpacing = 0.12f
+            setPadding(2, 0, 0, 6)
+        })
         val etNombre = EditText(context).apply {
             hint = "Nombre (ej. Vinland Saga)"
             setText(existente?.nombre ?: "")
             textSize = 12.5f
             setTextColor(UiTheme.textPrimary)
             setHintTextColor(UiTheme.textSecondary)
-            background = UiTheme.crearFondoInput(14f)
-            setPadding(20, 14, 20, 14)
+            background = UiTheme.crearFondoInput(12f)
+            setPadding(20, 16, 20, 16)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 12 }
+            ).apply { bottomMargin = 14 }
         }
         card.addView(etNombre)
+
+        card.addView(TextView(context).apply {
+            text = "EPISODIOS POR TEMPORADA"
+            textSize = 9.5f
+            setTextColor(UiTheme.textSecondary)
+            letterSpacing = 0.12f
+            setPadding(2, 0, 0, 8)
+        })
 
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                380
-            ).apply { bottomMargin = 10 }
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 12 }
         }
         val contenedorTemps = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(contenedorTemps)
@@ -326,6 +422,8 @@ object MkvDialogs {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                background = UiTheme.crearCardOpaca(10f, "#FF0B111B", "#2694A3B8")
+                setPadding(18, 10, 14, 10)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -346,9 +444,9 @@ object MkvDialogs {
                 gravity = Gravity.CENTER
                 setTextColor(UiTheme.accentTeal)
                 setHintTextColor(UiTheme.textSecondary)
-                background = UiTheme.crearFondoInput(12f)
+                background = UiTheme.crearFondoInput(10f)
                 setPadding(16, 10, 16, 10)
-                layoutParams = LinearLayout.LayoutParams(160, LinearLayout.LayoutParams.WRAP_CONTENT)
+                layoutParams = LinearLayout.LayoutParams(150, LinearLayout.LayoutParams.WRAP_CONTENT)
             }
             inputsTemps.add(etCant)
             row.addView(etCant)
@@ -363,14 +461,18 @@ object MkvDialogs {
         val btnAddTemp = Button(context).apply {
             text = "+ Agregar Temporada"
             isAllCaps = false
-            textSize = 11f
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.accentTeal)
-            background = UiTheme.crearFondoGlass(14f, Color.parseColor("#332DD4BF"))
+            background = UiTheme.crearCardOpaca(12f, "#FF0F292B", "#4D2DD4BF")
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                72
-            ).apply { bottomMargin = 14 }
-            setOnClickListener { agregarFilaTemporada("") }
+                88
+            ).apply { bottomMargin = 16 }
+            setOnClickListener {
+                agregarFilaTemporada("")
+                UiTheme.mostrarAlertaFlotante(context, "Temporada ${inputsTemps.size} agregada", "info")
+            }
         }
         card.addView(btnAddTemp)
 
@@ -384,9 +486,9 @@ object MkvDialogs {
             isAllCaps = false
             textSize = 11.5f
             setTextColor(UiTheme.textSecondary)
-            background = UiTheme.crearFondoGlass(14f, Color.parseColor("#3394A3B8"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 76).apply { marginEnd = 10 }
-            setPadding(22, 0, 22, 0)
+            background = UiTheme.crearCardOpaca(12f, "#FF162032", "#3394A3B8")
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 80).apply { marginEnd = 10 }
+            setPadding(24, 0, 24, 0)
             setOnClickListener { dialog.dismiss() }
         })
         pie.addView(Button(context).apply {
@@ -395,14 +497,22 @@ object MkvDialogs {
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
-            background = UiTheme.crearBotonPrincipal(14f)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 76)
-            setPadding(24, 0, 24, 0)
+            background = UiTheme.crearBotonPrincipal(12f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 80)
+            setPadding(26, 0, 26, 0)
             setOnClickListener {
                 val nombre = etNombre.text.toString().trim()
-                if (nombre.isEmpty()) return@setOnClickListener
+                if (nombre.isEmpty()) {
+                    UiTheme.mostrarAlertaFlotante(context, "Escribí el nombre del anime", "warn")
+                    return@setOnClickListener
+                }
                 val temps = inputsTemps.mapNotNull { it.text.toString().trim().toIntOrNull()?.takeIf { n -> n > 0 } }
                 AnimeSeasonsDb.guardarOActualizar(context, AnimeSeasonsDb.AnimeEntry(nombre, temps))
+                UiTheme.mostrarAlertaFlotante(
+                    context,
+                    if (existente == null) "Guardado: $nombre" else "Actualizado: $nombre",
+                    "success"
+                )
                 dialog.dismiss()
                 onGuardado()
             }
@@ -412,9 +522,6 @@ object MkvDialogs {
         animarEntrada(card)
     }
 
-    /**
-     * Cartel con blur para elegir audio cuando hay 2+ pistas spa ambiguas.
-     */
     suspend fun pedirAudioAmbiguo(
         context: Context,
         mkvFile: File,
@@ -427,8 +534,8 @@ object MkvDialogs {
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiTheme.crearFondoDialog()
-            setPadding(40, 34, 40, 28)
+            background = UiTheme.crearFondoDialog(20f)
+            setPadding(36, 32, 36, 26)
         }
         card.addView(TextView(context).apply {
             text = "Elegir audio Español Latino"
@@ -438,7 +545,7 @@ object MkvDialogs {
             setPadding(0, 0, 0, 6)
         })
         card.addView(TextView(context).apply {
-            text = "${mkvFile.name}\nSe encontraron ${candidatos.size} audios en español sin pistas claras. Escuchalos (min 17:00) y marcá cuál(es) conservar:"
+            text = "${mkvFile.name}\nSe encontraron ${candidatos.size} audios en español. Escuchalos (min 17:00) y marcá cuál(es) conservar:"
             textSize = 11.5f
             setTextColor(UiTheme.textSecondary)
             setPadding(0, 0, 0, 14)
@@ -458,7 +565,7 @@ object MkvDialogs {
             val fila = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = UiTheme.crearCardOpaca(16f, "#FF111827", "#382DD4BF")
+                background = UiTheme.crearCardOpaca(12f, "#FF111827", "#382DD4BF")
                 setPadding(14, 12, 16, 12)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -491,7 +598,7 @@ object MkvDialogs {
                 isAllCaps = false
                 textSize = 10.5f
                 setTextColor(UiTheme.accentBlue)
-                background = UiTheme.crearFondoGlass(14f, Color.parseColor("#4D38BDF8"))
+                background = UiTheme.crearFondoGlass(12f, Color.parseColor("#4D38BDF8"))
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 72)
                 setPadding(18, 0, 18, 0)
             }
@@ -509,8 +616,7 @@ object MkvDialogs {
 
         val dialog = AlertDialog.Builder(context).setView(card).setCancelable(false).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        UiTheme.aplicarBlurDialog(context, dialog)
-        dialog.setOnDismissListener {
+        UiTheme.aplicarBlurDialog(context, dialog) {
             mediaPlayerRef[0]?.release()
             mediaPlayerRef[0] = null
         }
@@ -521,7 +627,7 @@ object MkvDialogs {
             isAllCaps = false
             textSize = 12f
             setTextColor(Color.parseColor("#F87171"))
-            background = UiTheme.crearFondoGlass(16f, Color.parseColor("#40F87171"))
+            background = UiTheme.crearFondoGlass(12f, Color.parseColor("#40F87171"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 82).apply { marginEnd = 10 }
             setPadding(22, 0, 22, 0)
             setOnClickListener { dialog.dismiss(); deferred.complete(null) }
@@ -532,7 +638,7 @@ object MkvDialogs {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
-            background = UiTheme.crearBotonPrincipal(16f)
+            background = UiTheme.crearBotonPrincipal(12f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 82)
             setPadding(26, 0, 26, 0)
             setOnClickListener {
@@ -547,9 +653,6 @@ object MkvDialogs {
         deferred.await()
     }
 
-    /**
-     * Cartel con blur para diferenciar subtítulos ambiguos (conteo de líneas + frases reales + ver completo).
-     */
     suspend fun pedirSubAmbiguo(
         context: Context,
         mkvFile: File,
@@ -561,8 +664,8 @@ object MkvDialogs {
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiTheme.crearFondoDialog()
-            setPadding(38, 34, 38, 28)
+            background = UiTheme.crearFondoDialog(20f)
+            setPadding(36, 32, 36, 26)
         }
         card.addView(TextView(context).apply {
             text = "Identificar subtítulos"
@@ -581,7 +684,7 @@ object MkvDialogs {
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                560
+                540
             ).apply { bottomMargin = 14 }
         }
         val lista = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -591,7 +694,7 @@ object MkvDialogs {
         candidatos.forEach { (idx, track, preview) ->
             val box = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = UiTheme.crearCardOpaca(16f, "#FF111827", "#40A78BFA")
+                background = UiTheme.crearCardOpaca(12f, "#FF111827", "#40A78BFA")
                 setPadding(18, 14, 18, 14)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -611,7 +714,7 @@ object MkvDialogs {
                 isAllCaps = false
                 textSize = 10f
                 setTextColor(Color.parseColor("#C084FC"))
-                background = UiTheme.crearFondoGlass(12f, Color.parseColor("#33A78BFA"))
+                background = UiTheme.crearFondoGlass(10f, Color.parseColor("#33A78BFA"))
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 58)
                 setPadding(14, 0, 14, 0)
                 setOnClickListener {
@@ -682,7 +785,7 @@ object MkvDialogs {
             isAllCaps = false
             textSize = 12f
             setTextColor(Color.parseColor("#F87171"))
-            background = UiTheme.crearFondoGlass(16f, Color.parseColor("#40F87171"))
+            background = UiTheme.crearFondoGlass(12f, Color.parseColor("#40F87171"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 82).apply { marginEnd = 10 }
             setPadding(22, 0, 22, 0)
             setOnClickListener { dialog.dismiss(); deferred.complete(null) }
@@ -693,7 +796,7 @@ object MkvDialogs {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
-            background = UiTheme.crearBotonPrincipal(16f)
+            background = UiTheme.crearBotonPrincipal(12f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 82)
             setPadding(26, 0, 26, 0)
             setOnClickListener { dialog.dismiss(); deferred.complete(decisiones) }
@@ -704,16 +807,12 @@ object MkvDialogs {
         deferred.await()
     }
 
-    /**
-     * Editor Manual MKV rediseñado: más limpio, animado, audio preview en min 17:00
-     * y botón de subtítulos que abre el cartel aparte con blur mostrando todas las líneas.
-     */
     suspend fun editarMkvManual(
         context: Context,
         info: MkvInspector.MkvInfo,
         tituloVideoSugerido: String
-    ): List<MkvEditor.TrackEditConfig>? = withContext(Dispatchers.Main) {
-        val deferred = CompletableDeferred<List<MkvEditor.TrackEditConfig>?>()
+    ): ResultadoManual = withContext(Dispatchers.Main) {
+        val deferred = CompletableDeferred<ResultadoManual>()
         val mediaPlayerRef = arrayOfNulls<MediaPlayer>(1)
         val scope = CoroutineScope(Dispatchers.Main)
 
@@ -731,12 +830,12 @@ object MkvDialogs {
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiTheme.crearFondoDialog()
-            setPadding(36, 32, 36, 26)
+            background = UiTheme.crearFondoDialog(20f)
+            setPadding(32, 30, 32, 24)
         }
         card.addView(TextView(context).apply {
             text = "Editor manual MKV"
-            textSize = 17f
+            textSize = 16.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.accentBlue)
             setPadding(0, 0, 0, 4)
@@ -752,7 +851,7 @@ object MkvDialogs {
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                780
+                740
             ).apply { bottomMargin = 16 }
         }
         val lista = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -772,7 +871,7 @@ object MkvDialogs {
             tracks.forEachIndexed { i, t ->
                 val box = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = UiTheme.crearCardOpaca(18f, "#FF0F1826", "#44${colorHex.removePrefix("#")}")
+                    background = UiTheme.crearCardOpaca(12f, "#FF0F1826", "#44${colorHex.removePrefix("#")}")
                     setPadding(18, 14, 18, 14)
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -807,7 +906,7 @@ object MkvDialogs {
                         isAllCaps = false
                         textSize = 10.2f
                         setTextColor(UiTheme.accentBlue)
-                        background = UiTheme.crearFondoGlass(14f, Color.parseColor("#4D38BDF8"))
+                        background = UiTheme.crearFondoGlass(10f, Color.parseColor("#4D38BDF8"))
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 66)
                         setPadding(18, 0, 18, 0)
                     }
@@ -834,7 +933,7 @@ object MkvDialogs {
                     textSize = 11.8f
                     setTextColor(UiTheme.textPrimary)
                     setHintTextColor(UiTheme.textSecondary)
-                    background = UiTheme.crearFondoInput(12f)
+                    background = UiTheme.crearFondoInput(10f)
                     setPadding(18, 12, 18, 12)
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -870,7 +969,7 @@ object MkvDialogs {
                         isAllCaps = false
                         textSize = 10.2f
                         setTextColor(Color.parseColor("#C084FC"))
-                        background = UiTheme.crearFondoGlass(12f, Color.parseColor("#44A78BFA"))
+                        background = UiTheme.crearFondoGlass(10f, Color.parseColor("#44A78BFA"))
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                             62
@@ -906,31 +1005,40 @@ object MkvDialogs {
 
         val dialog = AlertDialog.Builder(context).setView(card).setCancelable(false).create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        UiTheme.aplicarBlurDialog(context, dialog)
-        dialog.setOnDismissListener {
+        UiTheme.aplicarBlurDialog(context, dialog) {
             mediaPlayerRef[0]?.release()
             mediaPlayerRef[0] = null
         }
 
         val pie = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
         pie.addView(Button(context).apply {
-            text = "Omitir"
+            text = "Cancelar"
             isAllCaps = false
-            textSize = 12f
+            textSize = 11.5f
             setTextColor(Color.parseColor("#F87171"))
-            background = UiTheme.crearFondoGlass(16f, Color.parseColor("#40F87171"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 82).apply { marginEnd = 10 }
-            setPadding(22, 0, 22, 0)
-            setOnClickListener { dialog.dismiss(); deferred.complete(null) }
+            background = UiTheme.crearCardOpaca(12f, "#FF261215", "#44F87171")
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 80).apply { marginEnd = 8 }
+            setPadding(20, 0, 20, 0)
+            setOnClickListener { dialog.dismiss(); deferred.complete(ResultadoManual.Cancelar) }
         })
         pie.addView(Button(context).apply {
-            text = "Aplicar cambios"
+            text = "Omitir"
             isAllCaps = false
-            textSize = 12f
+            textSize = 11.5f
+            setTextColor(UiTheme.textSecondary)
+            background = UiTheme.crearCardOpaca(12f, "#FF162032", "#3394A3B8")
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 80).apply { marginEnd = 8 }
+            setPadding(20, 0, 20, 0)
+            setOnClickListener { dialog.dismiss(); deferred.complete(ResultadoManual.Omitir) }
+        })
+        pie.addView(Button(context).apply {
+            text = "Aplicar"
+            isAllCaps = false
+            textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(UiTheme.textPrimary)
-            background = UiTheme.crearBotonPrincipal(16f)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 82)
+            background = UiTheme.crearBotonPrincipal(12f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 80)
             setPadding(24, 0, 24, 0)
             setOnClickListener {
                 val res = estados.map { e ->
@@ -945,7 +1053,7 @@ object MkvDialogs {
                     )
                 }
                 dialog.dismiss()
-                deferred.complete(res)
+                deferred.complete(ResultadoManual.Aplicar(res))
             }
         })
         card.addView(pie)
