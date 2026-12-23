@@ -21,7 +21,8 @@ object MkvEditor {
 
     data class SubPreview(
         val totalLineas: Int,
-        val muestras: List<String>
+        val muestras: List<String>,
+        val lineasCompletas: List<String> = muestras
     )
 
     private val codigosEspanol = setOf("spa", "es", "es-419", "es-mx", "es-ar", "es-la", "lat")
@@ -68,8 +69,8 @@ object MkvEditor {
     }
 
     /**
-     * Extrae 8 segundos de una pista de audio (arrancando desde el seg 20 si el video dura más de 45s)
-     * para reproducir como vista previa en el diálogo.
+     * Extrae 8 segundos de audio en .m4a (AAC nativo en ffmpeg-kit) arrancando en el
+     * minuto 17:00 (1020s) si el video dura más de 17:15, para escuchar diálogo limpio sin música.
      */
     fun extraerClipAudioPreview(
         context: Context,
@@ -77,13 +78,19 @@ object MkvEditor {
         audioIndexRelativo: Int
     ): File? {
         val outDir = File(context.cacheDir, "mkv_previews").apply { mkdirs() }
-        val outFile = File(outDir, "preview_a_${audioIndexRelativo}_${System.currentTimeMillis()}.mp3")
+        val outFile = File(outDir, "preview_a_${audioIndexRelativo}_${System.currentTimeMillis()}.m4a")
         if (outFile.exists()) outFile.delete()
 
         val durMs = obtenerDuracionMs(mkvFile)
-        val startSeg = if (durMs > 45_000L) 20 else 0
+        val durSeg = durMs / 1000L
+        val startSeg = when {
+            durSeg > 1035L -> 1020L // minuto 17:00
+            durSeg > 20L -> (durSeg / 2L)
+            else -> 0L
+        }
+
         val cmd = "-y -ss $startSeg -t 8 -i ${escaparArg(mkvFile.absolutePath)} " +
-            "-map 0:a:$audioIndexRelativo -vn -sn -ac 2 -b:a 96k ${escaparArg(outFile.absolutePath)}"
+            "-map 0:a:$audioIndexRelativo -vn -sn -ac 2 -c:a aac -b:a 96k ${escaparArg(outFile.absolutePath)}"
 
         val session = FFmpegKit.execute(cmd)
         return if (ReturnCode.isSuccess(session.returnCode) && outFile.exists() && outFile.length() > 0L) {
@@ -95,8 +102,8 @@ object MkvEditor {
     }
 
     /**
-     * Extrae las líneas de texto de una pista de subtítulos en SRT temporal para contar líneas
-     * y mostrar 4 o 5 frases de ejemplo en el diálogo con blur.
+     * Extrae las líneas de texto de una pista de subtítulos en SRT temporal para contar líneas,
+     * tomar muestras rápidas y guardar el texto completo para el cartel aparte.
      */
     fun extraerPreviewSubtitulo(
         context: Context,
@@ -128,7 +135,11 @@ object MkvEditor {
                     textos.add(if (ultimoTiempo.isNotEmpty()) "[$ultimoTiempo] $limpio" else limpio)
                 }
             }
-            SubPreview(totalLineas = textos.size, muestras = textos.take(5))
+            SubPreview(
+                totalLineas = textos.size,
+                muestras = textos.take(5),
+                lineasCompletas = textos
+            )
         } catch (_: Exception) {
             SubPreview(0, listOf("(Error leyendo subtítulo)"))
         } finally {
@@ -154,7 +165,6 @@ object MkvEditor {
         val sb = StringBuilder()
         sb.append("-y -i ").append(escaparArg(entrada.absolutePath)).append(' ')
 
-        // Mapeos
         seleccionadas.forEach { cfg ->
             val tipoLetra = when (cfg.tipo) {
                 1 -> "v"
@@ -166,7 +176,6 @@ object MkvEditor {
 
         sb.append("-c copy ")
 
-        // Metadatos y disposiciones por tipo en el archivo de salida
         var outV = 0
         var outA = 0
         var outS = 0
@@ -202,7 +211,6 @@ object MkvEditor {
             }
         )
 
-        // Espera síncrona dentro de la corrutina IO
         while (session.state.name == "CREATED" || session.state.name == "RUNNING") {
             Thread.sleep(120L)
         }
