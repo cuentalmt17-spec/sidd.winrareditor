@@ -33,6 +33,8 @@ sealed class RespuestaExcepcion {
     object Cancelar : RespuestaExcepcion()
 }
 
+data class RespuestaRenombrado(val nombre: String, val omitir: Boolean, val aplicarATodas: Boolean)
+
 object PasswordDialogs {
 
     private fun construirCampoPasswordConHistorial(
@@ -517,4 +519,94 @@ object PasswordDialogs {
         dialog.show()
         deferred.await()
     }
+
+    suspend fun pedirRenombradoVideo(
+        context: Context,
+        nombreArchivo: String,
+        mostrarAplicarATodas: Boolean,
+        mostrarPreguntaInicial: Boolean
+    ): RespuestaRenombrado = withContext(Dispatchers.Main) {
+        val deferred = CompletableDeferred<RespuestaRenombrado>()
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiTheme.crearFondoDialog()
+            setPadding(46, 40, 46, 34)
+        }
+        card.addView(TextView(context).apply {
+            text = if (mostrarPreguntaInicial) "¿Quieres renombrar este archivo?" else "Renombrar archivo"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(UiTheme.textPrimary)
+            setPadding(0, 0, 0, 8)
+        })
+        card.addView(TextView(context).apply {
+            text = nombreArchivo
+            textSize = 12f
+            setTextColor(UiTheme.textSecondary)
+            setPadding(0, 0, 0, 14)
+        })
+        val input = EditText(context).apply {
+            hint = "Nuevo nombre (sin extensión)"
+            setTextColor(UiTheme.textPrimary)
+            setHintTextColor(UiTheme.textSecondary)
+            textSize = 13f
+            background = UiTheme.crearFondoInput(16f)
+            setPadding(22, 16, 22, 16)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 10 }
+        }
+        card.addView(input)
+        val cbTodos = CheckBox(context).apply {
+            text = "Aplicar a todas"
+            textSize = 12.5f
+            setTextColor(UiTheme.textPrimary)
+            buttonTintList = ColorStateList.valueOf(UiTheme.accentBlue)
+            visibility = if (mostrarAplicarATodas) View.VISIBLE else View.GONE
+            setPadding(2, 0, 0, 12)
+        }
+        card.addView(cbTodos)
+        val dialog = AlertDialog.Builder(context).setView(card).setCancelable(false).create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        UiTheme.aplicarBlurDialog(context, dialog)
+        val fila = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        fila.addView(Button(context).apply {
+            text = "Omitir"
+            isAllCaps = false
+            textSize = 12.5f
+            setTextColor(UiTheme.textSecondary)
+            background = UiTheme.crearFondoGlass(16f, Color.parseColor("#3394A3B8"))
+            layoutParams = LinearLayout.LayoutParams(0, 88, 1f).apply { marginEnd = 8 }
+            setOnClickListener {
+                dialog.dismiss()
+                deferred.complete(RespuestaRenombrado("", true, cbTodos.isChecked))
+            }
+        })
+        fila.addView(Button(context).apply {
+            text = "Renombrar"
+            isAllCaps = false
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(UiTheme.textPrimary)
+            background = UiTheme.crearBotonPrincipal(16f)
+            layoutParams = LinearLayout.LayoutParams(0, 88, 1f)
+            setOnClickListener {
+                val nuevo = input.text.toString().trim()
+                if (nuevo.isBlank()) {
+                    input.error = "Escribe un nombre"
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                deferred.complete(RespuestaRenombrado(nuevo, false, cbTodos.isChecked))
+            }
+        })
+        card.addView(fila)
+        dialog.show()
+        deferred.await()
+    }
+
 }
