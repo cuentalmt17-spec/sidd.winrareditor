@@ -220,20 +220,6 @@ object PasswordDialogs {
         })
         card.addView(filaTitulo)
 
-        val etRenombrar = EditText(context).apply {
-            hint = "Renombrado automático (opcional, ejemplo Vinland Saga x.y.mkv)"
-            setText(nombreBaseActual)
-            setTextColor(UiTheme.textPrimary)
-            setHintTextColor(UiTheme.textSecondary)
-            textSize = 12f
-            background = UiTheme.crearFondoInput(16f)
-            setPadding(22, 16, 22, 16)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 6; bottomMargin = 12 }
-        }
-
         val cbEliminar = CheckBox(context).apply {
             text = if (totalArchivos > 1) "Eliminar archivos comprimidos al extraer" else "Eliminar archivo comprimido al extraer"
             isChecked = eliminarActual
@@ -279,14 +265,13 @@ object PasswordDialogs {
                     RespuestaPassword.Extraer(
                         password = "",
                         aplicarATodos = false,
-                        nombreBase = etRenombrar.text.toString().trim(),
+                        nombreBase = "",
                         eliminarAlExtraer = cbEliminar.isChecked
                     )
                 )
             }
         })
 
-        card.addView(etRenombrar)
         card.addView(cbEliminar)
         card.addView(fila)
         dialog.show()
