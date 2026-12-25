@@ -162,12 +162,12 @@ object ArchiveExtractor {
     }
 
     /** Lee nombres y tamaños sin extraer; null indica que no se pudo inspeccionar. */
-    fun listarContenido(archivo: File): List<EntradaArchivo>? {
+    fun listarContenido(archivo: File, password: String? = null): List<EntradaArchivo>? {
         var raf: RandomAccessFile? = null
         var inArchive: IInArchive? = null
         return try {
             raf = RandomAccessFile(archivo, "r")
-            inArchive = abrirArchivoConFormatos(RandomAccessFileInStream(raf), archivo, null)
+            inArchive = abrirArchivoConFormatos(RandomAccessFileInStream(raf), archivo, password)
             (0 until inArchive.numberOfItems).map { i ->
                 EntradaArchivo(
                     ruta = (inArchive.getProperty(i, PropID.PATH) as? String) ?: "archivo_$i",
