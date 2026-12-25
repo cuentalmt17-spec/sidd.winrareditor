@@ -24,7 +24,8 @@ object ExtractionController {
         var objetivo = objetivoInicial.filter { it.isFile && it.extension.lowercase() in ArchiveExtractor.extsComprimidos }
         var passwordGlobal: String? = null
         var passwordInicial: String? = null
-        var archivoPasswordInicial: File? = null
+        val passwordsPorArchivo = mutableMapOf<File, String>()
+        val omitidosPorPassword = mutableSetOf<File>()
         var eliminarGlobal = false
 
         fun carpetaDestino(archivo: File): File = when (modoDestino) {
@@ -74,13 +75,37 @@ object ExtractionController {
             }
             eliminarGlobal = respuestaInicial.eliminarAlExtraer
             passwordInicial = respuestaInicial.password
-            archivoPasswordInicial = objetivo.firstOrNull { ArchiveExtractor.requierePasswordArchivo(it) }
-            if (respuestaInicial.aplicarATodos && !passwordInicial.isNullOrEmpty()) passwordGlobal = passwordInicial
+            val protegidos = objetivo.filter { ArchiveExtractor.requierePasswordArchivo(it) }
+            val primeroProtegido = protegidos.firstOrNull()
+            if (respuestaInicial.aplicarATodos && !passwordInicial.isNullOrEmpty()) {
+                passwordGlobal = passwordInicial
+                protegidos.forEach { passwordsPorArchivo[it] = passwordInicial!! }
+            } else if (!passwordInicial.isNullOrEmpty() && primeroProtegido != null) {
+                passwordsPorArchivo[primeroProtegido] = passwordInicial!!
+            }
 
-            // Reintenta listar los archivos protegidos con la contraseña ya facilitada.
+            // Si no se eligió contraseña maestra, solicita una por cada otro comprimido protegido.
+            if (passwordGlobal == null) {
+                for (protegido in protegidos.filter { it != primeroProtegido }) {
+                    when (val respuesta = Dialogs.pedirExcepcionPassword(
+                        context, protegido.name, "Ingresa la contraseña para analizar:"
+                    )) {
+                        is RespuestaExcepcion.Reintentar -> passwordsPorArchivo[protegido] = respuesta.password
+                        RespuestaExcepcion.Omitir -> omitidosPorPassword.add(protegido)
+                        RespuestaExcepcion.Cancelar -> {
+                            onEstado("Cancelado", "Análisis cancelado al solicitar contraseñas.")
+                            return
+                        }
+                    }
+                }
+            }
+            objetivo = objetivo.filterNot { it in omitidosPorPassword }
+            if (objetivo.isEmpty()) {
+                onEstado("Sin archivos", "Todos los comprimidos protegidos fueron omitidos.")
+                return
+            }
             inspecciones = objetivo.associateWith { archivo ->
-                val pass = if (passwordGlobal != null || archivo == archivoPasswordInicial) passwordGlobal ?: passwordInicial else null
-                ArchiveExtractor.listarContenido(archivo, pass)
+                ArchiveExtractor.listarContenido(archivo, passwordsPorArchivo[archivo] ?: passwordGlobal)
             }
 
             data class VideoPendiente(val archivo: File, val ruta: String)
@@ -126,7 +151,7 @@ object ExtractionController {
                 val protegida = ArchiveExtractor.requierePasswordArchivo(archivo)
                 var passAUsar = when {
                     passwordGlobal != null -> passwordGlobal
-                    protegida && archivo == archivoPasswordInicial && !passwordInicial.isNullOrEmpty() -> passwordInicial
+                    protegida -> passwordsPorArchivo[archivo]
                     else -> null
                 }
                 val progreso: (Int) -> Unit = { itemPct ->
