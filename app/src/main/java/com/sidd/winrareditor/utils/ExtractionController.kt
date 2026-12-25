@@ -177,7 +177,7 @@ object ExtractionController {
                     sb.append("  ↳ ${ArchiveExtractor.normalizarRuta(destino.absolutePath)}\n")
                     val esperados = inspecciones[archivo]?.count { !it.esCarpeta }
                     val completo = !reparado && !resultado.requierePassword && !resultado.esDanado &&
-                        resultado.error == null && (esperados == null || esperados == resultado.archivos.size)
+                        resultado.error == null && (esperados != null && esperados == resultado.archivos.size)
                     if (eliminarGlobal && completo && archivo.exists() && archivo.delete()) {
                         eliminados++
                         sb.append("  × Original eliminado: ${archivo.name}\n")
