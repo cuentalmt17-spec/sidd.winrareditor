@@ -24,6 +24,7 @@ object ExtractionController {
         var objetivo = objetivoInicial.filter { it.isFile && it.extension.lowercase() in ArchiveExtractor.extsComprimidos }
         var passwordGlobal: String? = null
         var passwordInicial: String? = null
+        var archivoPasswordInicial: File? = null
         var eliminarGlobal = false
 
         fun carpetaDestino(archivo: File): File = when (modoDestino) {
@@ -73,6 +74,7 @@ object ExtractionController {
             }
             eliminarGlobal = respuestaInicial.eliminarAlExtraer
             passwordInicial = respuestaInicial.password
+            archivoPasswordInicial = objetivo.firstOrNull { ArchiveExtractor.requierePasswordArchivo(it) }
             if (respuestaInicial.aplicarATodos && !passwordInicial.isNullOrEmpty()) passwordGlobal = passwordInicial
 
             data class VideoPendiente(val archivo: File, val ruta: String)
@@ -116,7 +118,7 @@ object ExtractionController {
                 val protegida = ArchiveExtractor.requierePasswordArchivo(archivo)
                 var passAUsar = when {
                     passwordGlobal != null -> passwordGlobal
-                    protegida && !passwordInicial.isNullOrEmpty() -> passwordInicial
+                    protegida && archivo == archivoPasswordInicial && !passwordInicial.isNullOrEmpty() -> passwordInicial
                     else -> null
                 }
                 val progreso: (Int) -> Unit = { itemPct ->
