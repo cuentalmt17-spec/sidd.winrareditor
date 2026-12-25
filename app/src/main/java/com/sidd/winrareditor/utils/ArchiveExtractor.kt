@@ -20,6 +20,8 @@ data class ResultadoExtraccion(
     val error: String? = null
 )
 
+data class EntradaArchivo(val ruta: String, val tamano: Long, val esCarpeta: Boolean)
+
 object ArchiveExtractor {
 
     val extsComprimidos = setOf("rar", "zip", "7z", "tar", "gz", "bz2", "xz", "cab", "iso", "001", "exe")
@@ -159,13 +161,36 @@ object ArchiveExtractor {
         throw ultimoError ?: SevenZipException("No se pudo abrir el archivo.")
     }
 
+    /** Lee nombres y tamaños sin extraer; null indica que no se pudo inspeccionar. */
+    fun listarContenido(archivo: File): List<EntradaArchivo>? {
+        var raf: RandomAccessFile? = null
+        var inArchive: IInArchive? = null
+        return try {
+            raf = RandomAccessFile(archivo, "r")
+            inArchive = abrirArchivoConFormatos(RandomAccessFileInStream(raf), archivo, null)
+            (0 until inArchive.numberOfItems).map { i ->
+                EntradaArchivo(
+                    ruta = (inArchive.getProperty(i, PropID.PATH) as? String) ?: "archivo_$i",
+                    tamano = (inArchive.getProperty(i, PropID.SIZE) as? Long) ?: 0L,
+                    esCarpeta = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
+                )
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { inArchive?.close() } catch (_: Exception) {}
+            try { raf?.close() } catch (_: Exception) {}
+        }
+    }
+
     fun extraerConSevenZip(
         archivo: File,
         destDir: File,
         password: String?,
         permitirDanado: Boolean = false,
         onProgress: (Int) -> Unit,
-        onArchivoExiste: (suspend (File) -> Boolean)? = null
+        onArchivoExiste: (suspend (File) -> Boolean)? = null,
+        transformarRuta: (String) -> String = { it }
     ): ResultadoExtraccion {
         val extraidos = mutableListOf<File>()
         var raf: RandomAccessFile? = null
@@ -196,7 +221,9 @@ object ArchiveExtractor {
             for (i in 0 until totalItems) {
                 val isFolder = (inArchive.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
                 val path = (inArchive.getProperty(i, PropID.PATH) as? String) ?: "archivo_$i"
-                var outFile = File(destDir, path)
+                val rutaSalida = transformarRuta(path).replace('\\', '/').trimStart('/')
+                if (rutaSalida.split('/').any { it == ".." }) continue
+                var outFile = File(destDir, rutaSalida)
 
                 if (isFolder) {
                     outFile.mkdirs()
