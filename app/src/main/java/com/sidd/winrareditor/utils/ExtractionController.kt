@@ -98,8 +98,9 @@ object ExtractionController {
                     val extension = File(video.ruta).extension
                     val nombreSeguro = respuesta.nombre.replace("/", "_").replace("\\", "_").trim().trimEnd('.')
                     if (nombreSeguro.isNotBlank()) {
-                        renombres["\${video.archivo.absolutePath}::\${video.ruta}"] = if (extension.isNotEmpty()) "\${nombreSeguro}.\$extension" else nombreSeguro
+                        renombres[video.archivo.absolutePath + "::" + video.ruta] = if (extension.isNotEmpty()) "$nombreSeguro.$extension" else nombreSeguro
                     }
+                }
                 if (indice == 0 && respuesta.aplicarATodas) aplicarATodos = true
             }
 
