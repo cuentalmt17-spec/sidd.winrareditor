@@ -64,7 +64,7 @@ object ExtractionController {
             val algunoProtegido = objetivo.any { ArchiveExtractor.requierePasswordArchivo(it) }
             val respuestaInicial = if (algunoProtegido) {
                 val primero = objetivo.firstOrNull { ArchiveExtractor.requierePasswordArchivo(it) } ?: objetivo.first()
-                Dialogs.pedirPasswordDialog(context, primero.name, objetivo.size, "", false)
+                Dialogs.pedirPasswordDialog(context, primero.name, objetivo.count { ArchiveExtractor.requierePasswordArchivo(it) }, "", false)
             } else {
                 Dialogs.pedirOpcionesExtraccion(context, objetivo.size, "", false)
             }
@@ -96,9 +96,10 @@ object ExtractionController {
                 )
                 if (!respuesta.omitir) {
                     val extension = File(video.ruta).extension
-                    renombres["${video.archivo.absolutePath}::${video.ruta}"] =
-                        if (extension.isNotEmpty()) "${respuesta.nombre}.\$extension" else respuesta.nombre
-                }
+                    val nombreSeguro = respuesta.nombre.replace("/", "_").replace("\\", "_").trim().trimEnd('.')
+                    if (nombreSeguro.isNotBlank()) {
+                        renombres["\${video.archivo.absolutePath}::\${video.ruta}"] = if (extension.isNotEmpty()) "\${nombreSeguro}.\$extension" else nombreSeguro
+                    }
                 if (indice == 0 && respuesta.aplicarATodas) aplicarATodos = true
             }
 
