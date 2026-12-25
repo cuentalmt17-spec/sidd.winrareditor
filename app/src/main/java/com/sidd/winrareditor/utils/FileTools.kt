@@ -24,7 +24,7 @@ object FileTools {
         val ext = nombre.substringAfterLast('.', "")
         if (ext.isEmpty()) return null
         val base = nombre.dropLast(ext.length + 1)
-        val match = Regex("""^(.*?)(?:^|[\\s._-])(\\d+\\.\\d+)[^\\p{L}\\p{N}]*$""").find(base) ?: return null
+        val match = Regex("""^(.*?)(?:^|[\s._-])(\d+\.\d+)[^\p{L}\p{N}]*$""").find(base) ?: return null
         val prefijo = match.groupValues[1].trimEnd()
         val codigo = match.groupValues[2]
         val limpio = (if (prefijo.isEmpty()) codigo else "$prefijo $codigo") + ".$ext"
