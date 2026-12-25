@@ -39,7 +39,7 @@ object ExtractionController {
                 return
             }
             onProgreso("Analizando comprimidos...", 0)
-            val inspecciones = objetivo.associateWith { ArchiveExtractor.listarContenido(it) }
+            var inspecciones = objetivo.associateWith { ArchiveExtractor.listarContenido(it) }
             val tamanos = objetivo.map { archivo ->
                 val entradas = inspecciones[archivo]
                 archivo to (entradas?.filterNot { it.esCarpeta }?.sumOf { it.tamano }?.takeIf { it > 0L }
@@ -76,6 +76,12 @@ object ExtractionController {
             passwordInicial = respuestaInicial.password
             archivoPasswordInicial = objetivo.firstOrNull { ArchiveExtractor.requierePasswordArchivo(it) }
             if (respuestaInicial.aplicarATodos && !passwordInicial.isNullOrEmpty()) passwordGlobal = passwordInicial
+
+            // Reintenta listar los archivos protegidos con la contraseña ya facilitada.
+            inspecciones = objetivo.associateWith { archivo ->
+                val pass = if (passwordGlobal != null || archivo == archivoPasswordInicial) passwordGlobal ?: passwordInicial else null
+                ArchiveExtractor.listarContenido(archivo, pass)
+            }
 
             data class VideoPendiente(val archivo: File, val ruta: String)
             val videos = mutableListOf<VideoPendiente>()
