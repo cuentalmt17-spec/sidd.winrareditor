@@ -132,7 +132,7 @@ object ExtractionController {
                     val separador = ruta.lastIndexOf('/')
                     val carpeta = if (separador >= 0) ruta.substring(0, separador + 1) else ""
                     val nombre = if (separador >= 0) ruta.substring(separador + 1) else ruta
-                    val renombrado = renombres["${archivo.absolutePath}::\$ruta"]
+                    val renombrado = renombres["${archivo.absolutePath}::$ruta"]
                     val capitulo = FileTools.detectarCapitulo(nombre)
                     val finalNombre = renombrado ?: capitulo?.nombreLimpio ?: nombre
                     if (finalNombre != nombre) renombrados++
