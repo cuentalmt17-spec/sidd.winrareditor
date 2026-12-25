@@ -10,30 +10,44 @@ object FileTools {
 
     private val extsVideo = setOf("mkv", "mp4", "avi", "mov", "webm", "ts", "m4v")
 
+    data class CoincidenciaCapitulo(val nombreLimpio: String, val codigo: String)
+
+    fun esVideo(nombre: String): Boolean = File(nombre).extension.lowercase() in extsVideo
+
     /**
-     * Nota 11: Renombra ÚNICAMENTE archivos de video que cumplan el patrón x.y.[extensión].
-     * Ejemplo: "Idkwkwkd 2.5.mkv" -> "Goku black 2.5.mkv"
-     * Subtítulos, imágenes u otros archivos se dejan intactos.
+     * Reconoce x.y únicamente al final del nombre significativo. Se permiten
+     * símbolos/espacios sobrantes después del código, pero nunca letras o números.
+     * El límite anterior evita falsos positivos como DDP5.1.
      */
+    fun detectarCapitulo(nombre: String): CoincidenciaCapitulo? {
+        if (!esVideo(nombre)) return null
+        val ext = nombre.substringAfterLast('.', "")
+        if (ext.isEmpty()) return null
+        val base = nombre.dropLast(ext.length + 1)
+        val match = Regex("""^(.*?)(?:^|[\\s._-])(\\d+\\.\\d+)[^\\p{L}\\p{N}]*$""").find(base) ?: return null
+        val prefijo = match.groupValues[1].trimEnd()
+        val codigo = match.groupValues[2]
+        val limpio = (if (prefijo.isEmpty()) codigo else "$prefijo $codigo") + ".$ext"
+        return CoincidenciaCapitulo(limpio, codigo)
+    }
+
+    /** Limpia solo sufijos sobrantes tras el código X.Y; no modifica otros nombres. */
+    fun limpiarNombreCapitulo(archivo: File): File {
+        if (!archivo.exists() || !archivo.isFile) return archivo
+        val coincidencia = detectarCapitulo(archivo.name) ?: return archivo
+        val destino = File(archivo.parentFile, coincidencia.nombreLimpio)
+        if (destino == archivo || destino.exists()) return archivo
+        return if (archivo.renameTo(destino)) destino else archivo
+    }
+
     fun renombrarExtraido(archivo: File, nombreBase: String): File {
         val baseLimpia = nombreBase.trim()
         if (baseLimpia.isEmpty() || !archivo.exists() || !archivo.isFile) return archivo
-
-        if (archivo.extension.lowercase() !in extsVideo) return archivo
-
-        val regex = Regex("""^.*?(\d+\.\d+(?:\[\d+\])?)(\.[^.]+)$""")
-        val match = regex.find(archivo.name) ?: return archivo
-
-        val codigoEp = match.groupValues[1]   // ej. "2.5" o "4.5"
-        val ext = match.groupValues[2]        // ej. ".mkv"
-        val nuevoNombre = "$baseLimpia $codigoEp$ext"
-        val destino = File(archivo.parentFile, nuevoNombre)
-
-        return if (archivo.absolutePath != destino.absolutePath && !destino.exists()) {
-            if (archivo.renameTo(destino)) destino else archivo
-        } else {
-            archivo
-        }
+        val coincidencia = detectarCapitulo(archivo.name) ?: return archivo
+        val ext = archivo.extension
+        val destino = File(archivo.parentFile, "$baseLimpia ${coincidencia.codigo}.$ext")
+        if (destino == archivo || destino.exists()) return archivo
+        return if (archivo.renameTo(destino)) destino else archivo
     }
 
     /**
