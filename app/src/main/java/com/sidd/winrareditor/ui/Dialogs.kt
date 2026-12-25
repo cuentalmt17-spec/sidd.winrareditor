@@ -318,4 +318,14 @@ object Dialogs {
         dialog.show()
         deferred.await()
     }
+
+    suspend fun pedirRenombradoVideo(
+        context: Context,
+        nombreArchivo: String,
+        mostrarAplicarATodas: Boolean,
+        mostrarPreguntaInicial: Boolean
+    ): RespuestaRenombrado = PasswordDialogs.pedirRenombradoVideo(
+        context, nombreArchivo, mostrarAplicarATodas, mostrarPreguntaInicial
+    )
+
 }
