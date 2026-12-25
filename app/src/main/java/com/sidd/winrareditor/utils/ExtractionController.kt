@@ -82,6 +82,17 @@ object ExtractionController {
                 protegidos.forEach { passwordsPorArchivo[it] = passwordInicial!! }
             } else if (!passwordInicial.isNullOrEmpty() && primeroProtegido != null) {
                 passwordsPorArchivo[primeroProtegido] = passwordInicial!!
+            } else if (primeroProtegido != null) {
+                when (val respuesta = Dialogs.pedirExcepcionPassword(
+                    context, primeroProtegido.name, "Ingresa la contraseña para analizar:"
+                )) {
+                    is RespuestaExcepcion.Reintentar -> passwordsPorArchivo[primeroProtegido] = respuesta.password
+                    RespuestaExcepcion.Omitir -> omitidosPorPassword.add(primeroProtegido)
+                    RespuestaExcepcion.Cancelar -> {
+                        onEstado("Cancelado", "Análisis cancelado al solicitar la contraseña.")
+                        return
+                    }
+                }
             }
 
             // Si no se eligió contraseña maestra, solicita una por cada otro comprimido protegido.
